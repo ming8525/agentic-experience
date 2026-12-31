@@ -240,8 +240,8 @@ wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 
 ## Workspace first (agreed 2026-12-30)
 
-The product's main line is a workspace: choose a map, talk, place surfaces, save. Done: New workspace, `/workspace`, the
-apps list at `/apps`, Save (the workspace and its conversation) and `/workspaces`. `/build` keeps its function, code and tests, and may be an entry of its own later. Save as
+The product's main line is a workspace: choose a map, talk, place surfaces; it saves itself. Done: New workspace, `/workspace`, the
+apps list at `/apps`, saving (the workspace and its conversation) and `/workspaces`. `/build` keeps its function, code and tests, and may be an entry of its own later. Save as
 app: the open panels as a new app, one that cannot be saved fixed, a condition given to its users or removed.
 
 - Changing a panel for the app, left out so far: "in the last 30 days" made an input (it stays fixed or is removed), a number more than or

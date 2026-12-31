@@ -28,6 +28,18 @@ async function openAppCard(page: Page): Promise<void> {
   if (await cardLine(page).getAttribute("aria-expanded") !== "true") await cardLine(page).click();
 }
 
+/** What the masthead says of whether the workspace is saved. */
+const saidOf = (page: Page) => page.locator(".workspace-save > [role]");
+/** The workspaces kept in the browser, by id, as they are stored. */
+const recordsOf = (page: Page) => page.evaluate(() => new Promise<Record<string, unknown>[]>((resolve, reject) => {
+  const open = indexedDB.open("agentic-workspace");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const all = open.result.transaction("workspaces").objectStore("workspaces").getAll();
+    all.onsuccess = () => { open.result.close(); resolve(all.result as Record<string, unknown>[]); };
+  };
+}));
+
 async function ask(page: Page, text: string): Promise<void> {
   await page.getByRole("textbox", { name: "Ask about this map" }).fill(text);
   await page.getByRole("button", { name: "Send" }).click();
@@ -1300,17 +1312,16 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
 });
 
-test("the home page and New workspace each start a workspace on a map with no model call, offering questions made from it; once something is asked, every way out of the workspace asks first, and refused, all of it stays; not started, none does", async ({ page }) => {
+test("the home page and New workspace each start a workspace on a map with no model call, offering questions made from it; while it is answered, every way out of the workspace asks first, and refused, all of it stays; not started, or once it is saved, none does", async ({ page }) => {
   const symbol = { type: "esriSMS", style: "esriSMSCircle", color: [200, 30, 30, 255], size: 6 };
   const stubs = await stub(page, {
-    model: [{ say: "Theft is the most common." }], modelDelayMs: 1_500,
+    model: [{ say: "Theft is the most common." }], modelDelayMs: 8_000,
     layer: (layer) => ({ ...layer, drawingInfo: { renderer: { type: "uniqueValue", field1: "Primary_Ty", defaultSymbol: symbol, uniqueValueInfos: [{ value: "THEFT", label: "Theft", symbol }] } } }),
   });
   await seedCredential(page);
-  // Each question asked, and how it is answered: refused until said otherwise.
+  // Each question asked, refused.
   const asked: string[] = [];
-  let leave = false;
-  page.on("dialog", (dialog) => { asked.push(dialog.type()); void (leave ? dialog.accept() : dialog.dismiss()); });
+  page.on("dialog", (dialog) => { asked.push(dialog.type()); void dialog.dismiss(); });
   const nav = page.getByRole("navigation", { name: "Main" });
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   const home = page.getByRole("heading", { name: "Ask your map anything" });
@@ -1354,14 +1365,13 @@ test("the home page and New workspace each start a workspace on a map with no mo
   await expect(examples).toHaveCount(0);
   await nav.getByRole("link", { name: "Home" }).click();
   expect(asked).toEqual(["confirm"]);
-  await expect(page.getByText("Theft is the most common.")).toBeVisible();
 
   // Back, another map, signing out and a reload ask too, and refused leave the page and its address as they were.
   const stays = async (count: number, last: string) => {
     await expect.poll(() => asked.length).toBe(count);
     expect(asked.at(-1)).toBe(last);
     await expect(page).toHaveURL(new RegExp(`webmap=${OTHER_ITEM_ID}$`));
-    await expect(page.getByText("Theft is the most common.")).toBeVisible();
+    await expect(page.getByTestId("chat-pending")).toBeVisible();
   };
   await page.evaluate(() => history.back());
   await stays(2, "confirm");
@@ -1374,19 +1384,23 @@ test("the home page and New workspace each start a workspace on a map with no mo
   await page.evaluate(() => location.reload());
   await stays(5, "beforeunload");
 
-  // Agreed to, Back goes where it was going, and nothing asks after.
-  leave = true;
+  // Answered, it is saved under an address of its own, and nothing asks: Back goes where it was going.
+  await expect(page.getByText("Theft is the most common.")).toBeVisible();
+  await expect(saidOf(page)).toHaveText("Saved");
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL(new RegExp(`webmap=${ITEM_ID}$`));
   await expect(composer).toBeEnabled();
   await expect(page.locator(".chat-user")).toHaveCount(0);
   await nav.getByRole("link", { name: "Apps" }).click();
   await expect(page.getByText("No apps are saved in this browser yet.", { exact: false })).toBeVisible();
-  expect(asked).toHaveLength(6);
+  await nav.getByRole("link", { name: "Home" }).click();
+  await expect(page.getByRole("region", { name: "Recent workspaces" }).locator(".map-card")).toHaveCount(1);
+  expect(asked).toHaveLength(5);
   expect(stubs.modelRequests).toHaveLength(1);
 });
 
-test("a workspace is saved when its user says so, under an address of its own, its conversation staying; reloaded, its map, panel, input and layout are set out again from the service with no model; it is listed, renamed, saved as another once deleted elsewhere, and gone once deleted", async ({ page }) => {
+test("a workspace is saved as its first question is answered, under an address of its own, its conversation staying, and as its user's hand changes it; reloaded, its map, panel, input and layout are set out again from the service with no model; it is listed, renamed, and gone once deleted", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "findPlace", args: { text: "the station" } },
@@ -1402,13 +1416,16 @@ test("a workspace is saved when its user says so, under an address of its own, i
   });
   const dialogs: string[] = [];
   page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.accept(); });
-  const save = page.locator(".workspace-save > button");
-  const said = page.locator(".workspace-save > [role]");
+  const said = saidOf(page);
   const panel = page.locator('.workspace-panel[data-panel="cases"]');
   const held = page.locator(".map-held");
   await ask(page, "Let me pick a type.");
   await expect(panel.getByText("HY290547")).toBeVisible();
-  await expect(said).toHaveText("Unsaved changes");
+  await expect(said).toHaveText("Saved");
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(page.locator(".chat-user"), "the page is the same").toHaveText("Let me pick a type.");
+  await expect(page.locator(".workspace-title"), "its first question").toHaveText("Let me pick a type.");
+  const address = page.url();
 
   // A type picked and an area drawn, asked at Run; then another type picked, and not run.
   await panel.getByRole("combobox", { name: "Type" }).selectOption("BATTERY");
@@ -1430,27 +1447,16 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await page.locator(".dv-tab", { hasText: "Cases by type" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
   await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(box.y + box.height / 2);
 
-  await save.click();
-  const naming = page.getByRole("dialog", { name: "Save the workspace" });
-  await expect(naming.getByLabel("Title"), "its first question, to begin from").toHaveValue("Let me pick a type.");
-  await expect(naming).toContainText("Its map, panels, layout and conversation are saved in this browser.");
-  await expect(naming).toContainText("“Cases by type” has an input set but not run");
-  await naming.getByLabel("Title").fill("By the station");
-  await naming.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
-  await expect(said).toHaveText(/^Saved\./);
-  await expect(page.locator(".chat-user"), "the page is the same").toHaveText("Let me pick a type.");
-  const address = page.url();
+  await expect(said).toHaveText("Saved, except inputs not run");
+  await page.locator(".workspace-title").click();
+  await page.getByRole("dialog", { name: "Rename the workspace" }).getByLabel("Title").fill("By the station");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.locator(".workspace-title")).toHaveText("By the station");
   // What is kept: nothing a panel showed and no credential; a place as it was found.
-  const records = () => page.evaluate(() => new Promise<string>((resolve, reject) => {
-    const open = indexedDB.open("agentic-workspace");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const all = open.result.transaction("workspaces").objectStore("workspaces").getAll();
-      all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result)); };
-    };
-  }));
-  const kept = await records();
+  await expect.poll(async () => JSON.stringify(await recordsOf(page))).toContain("BATTERY");
+  await page.waitForTimeout(1_200);
+  await expect(said).toHaveText("Saved, except inputs not run");
+  const kept = JSON.stringify(await recordsOf(page));
   for (const absent of [STUB_TOKEN, "HY290547"]) expect(kept).not.toContain(absent);
   expect(kept).toContain("Union Station");
 
@@ -1464,7 +1470,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(held).toHaveText(filter!);
   await expect(page.locator(".workspace-title")).toHaveText("By the station");
   await expect(page.locator(".chat-user")).toHaveText("Let me pick a type.");
-  await expect(save).toBeEnabled();
+  await expect(said).toHaveText("Saved");
   expect(Math.abs((await panel.boundingBox())!.height - height)).toBeLessThan(12);
   expect((await panel.boundingBox())!.y).toBeGreaterThan((await map.boundingBox())!.y + 100);
   const again = stubs.queries.slice(asked);
@@ -1473,38 +1479,29 @@ test("a workspace is saved when its user says so, under an address of its own, i
   expect(stubs.modelRequests).toHaveLength(models);
   expect(stubs.geocodes, "never looked up again").toHaveLength(1);
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
-  await page.waitForTimeout(500);
-  await expect(said, "opened, nothing is unsaved").toHaveText("");
-  // Renamed from its title, at once, and nothing of it unsaved.
-  await expect(save, "nothing to save").toHaveClass("secondary-button");
+  // Renamed from its title, at once, and nothing else of it is written.
   await page.locator(".workspace-title").click();
   await page.getByRole("dialog", { name: "Rename the workspace" }).getByLabel("Title").fill("Near the station");
   await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
   await expect(page.locator(".workspace-title")).toHaveText("Near the station");
-  await expect(said).toHaveText("");
   // Its button is on what the panel shows now.
   const zooms = stubs.queries.length;
   await panel.getByRole("button", { name: "Zoom to all" }).click();
   await expect.poll(() => stubs.queries.slice(zooms).some((params) => params.get("where") === "Primary_Ty = 'BATTERY'" && params.get("returnExtentOnly") === "true")).toBe(true);
 
-  // A change is unsaved, and leaving asks; saved, it is not, and it keeps its new name.
-  await held.getByRole("button", { name: /^Clear the filter/ }).click();
-  await expect(said).toHaveText("Unsaved changes");
-  await expect(save).toHaveClass("primary-button");
-  // On a narrow page the title gives way, and Save stays whole beside the account.
+  // On a narrow page the title gives way, and what is done stays whole beside the account.
   const wide = page.viewportSize()!;
   await page.setViewportSize({ width: 600, height: wide.height });
-  const [saveBox, account] = [(await save.boundingBox())!, (await page.getByRole("button", { name: "Account: stub_user" }).boundingBox())!];
+  const [saveAs, account] = [(await page.getByRole("button", { name: "Save as app" }).boundingBox())!, (await page.getByRole("button", { name: "Account: stub_user" }).boundingBox())!];
   const chip = (await page.locator(".map-chip").boundingBox())!;
-  expect(saveBox.x + saveBox.width).toBeLessThan(account.x);
-  expect(chip.x + chip.width).toBeLessThan((await page.getByRole("button", { name: "Save as app" }).boundingBox())!.x);
+  expect(saveAs.x + saveAs.width).toBeLessThan(account.x);
+  expect(chip.x + chip.width).toBeLessThan(saveAs.x);
   expect(account.x + account.width).toBeLessThanOrEqual(600);
   await page.setViewportSize(wide);
-  dialogs.length = 0;
-  await save.click();
-  await expect(said).toHaveText("Saved.");
-  await expect(page.locator(".workspace-title")).toHaveText("Near the station");
   await expect(page).toHaveURL(address);
+  // Changed and left at once: leaving waits until it is written, and asks nothing; it keeps its new name.
+  await held.getByRole("button", { name: /^Clear the filter/ }).click();
+  await expect(held).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Workspaces" }).click();
   const listed = page.locator(".workspace-cards > li");
@@ -1521,20 +1518,6 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(panel.getByText("HY290547")).toBeVisible();
   await expect(held).toHaveCount(0);
 
-  // Deleted in another tab meanwhile: made again only as its user agrees, as another.
-  await expect(save).toBeEnabled();
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    const open = indexedDB.open("agentic-workspace");
-    open.onsuccess = () => {
-      const change = open.result.transaction("workspaces", "readwrite");
-      change.objectStore("workspaces").clear();
-      change.oncomplete = () => { open.result.close(); resolve(); };
-    };
-  }));
-  await save.click();
-  await expect(said).toHaveText(/^Saved/);
-  expect(dialogs).toEqual(["This workspace was deleted in another tab. Save it as a new one?"]);
-  expect(page.url()).not.toBe(address);
   await nav.getByRole("link", { name: "Workspaces" }).click();
   await listed.getByRole("button", { name: "Delete" }).click();
   await expect(listed).toHaveCount(0);
@@ -1543,7 +1526,7 @@ test("a workspace is saved when its user says so, under an address of its own, i
   expect(stubs.modelRequests).toHaveLength(models);
 });
 
-test("a conversation saved is there again after a reload: its answers as they were with their own data and pictures, no model asked and nothing asked for them, above a divider, a panel beside them with the data of now; an answer's button and the panel a note opens work, the next question goes on from it; a browser with no room keeps what was saved", async ({ page }) => {
+test("a conversation saved is there again after a reload: its answers as they were with their own data and pictures, no model asked and nothing asked for them, above a divider, a panel beside them with the data of now; an answer's button and the panel a note opens work, the next question goes on from it; a browser with no room keeps what was saved, says so, and is tried again", async ({ page }) => {
   let count = 41234;
   const stubs = await openMap(page, {
     privateLayers: true,
@@ -1561,8 +1544,7 @@ test("a conversation saved is there again after a reload: its answers as they we
   });
   const answer = page.locator('[data-surface="turn-1"]');
   const panel = (key: string) => page.locator(`.workspace-panel[data-panel="${key}"]`);
-  const said = page.locator(".workspace-save > [role]");
-  const save = page.locator(".workspace-save > button");
+  const said = saidOf(page);
   const divider = page.getByRole("separator").filter({ hasText: "Saved" });
   for (const [index, text] of ["Show the cases", "Per type", "Again"].entries()) {
     await ask(page, text);
@@ -1576,16 +1558,9 @@ test("a conversation saved is there again after a reload: its answers as they we
   await expect(page.locator("time"), "an answer just given says no time").toHaveCount(0);
   const words = () => page.getByTestId("chat-log").locator(".chat-user, .chat-assistant").allInnerTexts();
   const before = await words();
-  await save.click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(said).toHaveText("Saved.");
-  const record = () => page.evaluate(() => new Promise<string>((resolve) => {
-    const open = indexedDB.open("agentic-workspace");
-    open.onsuccess = () => {
-      const all = open.result.transaction("workspaces").objectStore("workspaces").getAll();
-      all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result)); };
-    };
-  }));
+  await page.waitForTimeout(1_200);
+  await expect(said).toHaveText("Saved");
+  const record = async () => JSON.stringify(await recordsOf(page));
   const kept = await record();
   expect(kept).toContain("HY290547");
   for (const absent of [STUB_TOKEN, "41234", "blob:"]) expect(kept).not.toContain(absent);
@@ -1593,7 +1568,7 @@ test("a conversation saved is there again after a reload: its answers as they we
   count = 51234;
   const [models, asked] = [stubs.modelRequests.length, stubs.queries.length];
   await page.reload();
-  await expect(save).toBeEnabled();
+  await expect(said).toHaveText("Saved");
   await expect(panel("types")).toContainText("ROBBERY: 51,234");
   await expect(panel("closed")).toHaveCount(0);
   await expect(divider).toHaveText(/^Saved [A-Z][a-z]{2} \d+, \d+:\d\d\s[AP]M\. Earlier answers keep their original data; panels show current data\.$/);
@@ -1601,11 +1576,12 @@ test("a conversation saved is there again after a reload: its answers as they we
   await expect(answer.locator(".a2ui-picture img"), "its picture is fetched again").toHaveCount(1);
   expect((await words()).map((text) => text.replace(/\n[A-Z][a-z]{2} \d+, \d+:\d\d\s[AP]M$/, "").trim())).toEqual(before.map((text) => text.trim()));
   await expect(page.locator(".chat-log").getByRole("alert")).toHaveCount(0);
-  await expect(said).toHaveText("");
   const again = stubs.queries.slice(asked).filter((params) => params.get("returnGeometry") === "false" || params.has("outStatistics"));
   expect(again.filter((params) => params.has("outStatistics")), "the open panel alone").toHaveLength(1);
   expect(again.filter((params) => params.get("where") === "Year = 2015"), "nothing for an answer").toEqual([]);
   expect([stubs.modelRequests.length, stubs.geocodes.length]).toEqual([models, 0]);
+
+  expect(await record(), "opened, nothing is written").toBe(kept);
 
   // Its buttons act, the closed panel's note opens it, and the next question knows what was said.
   const pressed = stubs.queries.length;
@@ -1617,17 +1593,29 @@ test("a conversation saved is there again after a reload: its answers as they we
   await expect(page.getByText("They are robberies.")).toBeVisible();
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
   for (const each of ["Here are the cases.", "ran before this workspace was opened again", "Cases per type, closed"]) expect(told).toContain(each);
-  await expect(said).toHaveText("Unsaved changes");
+  await expect(said).toHaveText("Saved");
 
-  // No room left: not saved, and said; what was saved is as it was.
-  await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); }; });
-  await save.click();
+  // No room left: not saved, and said, leaving asks, and what was saved is as it was; tried again, it is.
+  const last = await record();
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); };
+    Object.assign(window, { room: () => { IDBObjectStore.prototype.put = put; } });
+  });
+  await answer.getByRole("button", { name: "Locate HY288269" }).click();
+  await panel("closed").getByRole("button", { name: /close/i }).or(page.locator(".dv-tab", { hasText: "Types closed" }).getByRole("button")).first().click();
   await expect(said).toHaveText("Not saved: this browser has no room for it. What was saved before is unchanged.");
-  expect(await record()).toBe(kept);
-  page.on("dialog", (dialog) => void dialog.accept());
+  expect(await record()).toBe(last);
+  const dialogs: string[] = [];
+  page.once("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.dismiss(); });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
+  expect(dialogs).toEqual(["Leave now? What changed since it was last saved will be lost."]);
+  await page.evaluate(() => (window as unknown as { room(): void }).room());
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(said).toHaveText("Saved");
   await page.reload();
   await expect(divider).toHaveCount(1);
-  await expect(page.locator(".chat-user")).toHaveCount(3);
+  await expect(page.locator(".chat-user")).toHaveCount(4);
 });
 
 /** A saved workspace of a long answer with a chart, a row of buttons and a picture, a panel, and words, on a page whose map waits or fails as told. */
@@ -1657,9 +1645,8 @@ async function savedWithChart(page: Page) {
     await expect(page.locator(".chat-user", { hasText: text })).toBeVisible();
     await expect(page.getByTestId("chat-pending")).toBeHidden();
   }
-  await page.locator(".workspace-save > button").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(page.locator(".workspace-save > [role]")).toHaveText("Saved.");
+  await page.waitForTimeout(1_200);
+  await expect(saidOf(page)).toHaveText("Saved");
   count = 51234;
 
   /** What the map's request does next: goes on, or waits until it is let go, or fails. */
@@ -1680,8 +1667,7 @@ test("a workspace opened again shows its conversation before its map, to read al
   const divider = page.getByRole("separator").filter({ hasText: "Saved" });
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   const placed = page.getByRole("button", { name: "Placed in the workspace: Types" });
-  const save = page.locator(".workspace-save > button");
-  const said = page.locator(".workspace-save > [role]");
+  const said = saidOf(page);
   const quotes = page.getByRole("button", { name: "Quote this answer" });
   const locate = answer.locator('.a2ui-icon-button[aria-label="Locate HY288269"]').first();
   const more = answer.locator("a2ui-basic-button button");
@@ -1699,7 +1685,6 @@ test("a workspace opened again shows its conversation before its map, to read al
   await expect(page.getByTestId("chat-pending")).toHaveCount(0);
   await expect(placed).toBeDisabled();
   for (const quote of await quotes.all()) await expect(quote).toBeDisabled();
-  await expect(save).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save as app" })).toBeDisabled();
   await expect(said).toHaveText("");
   await expect(locate).toHaveAttribute("inert");
@@ -1733,7 +1718,7 @@ test("a workspace opened again shows its conversation before its map, to read al
   expect(await fromEnd()).toBeGreaterThan(100);
 
   map.letGo();
-  await expect(save).toBeEnabled();
+  await expect(said).toHaveText("Saved");
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY: 51,234");
   await expect(log.locator(":scope > li").first(), "what the map holds, above it").toContainText("This map has");
   await expect(answer.locator(".a2ui-picture img")).toHaveCount(2);
@@ -1748,7 +1733,6 @@ test("a workspace opened again shows its conversation before its map, to read al
   await expect(answer.getByRole("button", { name: "Show less" })).toBeVisible();
   await expect(divider).toHaveCount(1);
   await expect(page.locator(".chat-user")).toHaveCount(7);
-  await expect(said).toHaveText("");
   await expect(answer.locator("[inert]")).toHaveCount(0);
   expect(stubs.modelRequests).toHaveLength(models);
   const again = stubs.queries.slice(asked);
@@ -1769,7 +1753,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   const chart = page.locator('[data-surface="turn-1"] svg.marks');
   const divider = page.getByRole("separator").filter({ hasText: "Saved" });
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
-  const save = page.locator(".workspace-save > button");
+  const said = saidOf(page);
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
 
@@ -1780,12 +1764,12 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await expect(chart).toBeAttached();
   await expect(divider).toHaveCount(1);
   await expect(composer).toBeDisabled();
-  await expect(save).toBeDisabled();
+  await expect(said).toHaveText("");
   await expect(page.getByRole("button", { name: "Save as app" })).toBeDisabled();
   await chart.evaluate((element) => { (window as unknown as { chart: Element }).chart = element; });
   map.does("goes");
   await failed.getByRole("button", { name: "Retry" }).click();
-  await expect(save).toBeEnabled();
+  await expect(said).toHaveText("Saved");
   await expect(composer).toBeEnabled();
   await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY: 51,234");
   await expect(divider).toHaveCount(1);
@@ -1793,7 +1777,6 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await expect(page.locator('[data-surface="turn-0"]')).toHaveCount(1);
   expect(await chart.evaluate((element) => element === (window as unknown as { chart: Element }).chart)).toBe(true);
   await expect(divider, "read from its end").toBeInViewport();
-  await expect(page.locator(".workspace-save > [role]")).toHaveText("");
 
   map.does("waits");
   await page.reload();
@@ -1811,7 +1794,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await log.evaluate((element) => { element.scrollTop = 0; });
   const top = (await first.boundingBox())!.y;
   map.letGo();
-  await expect(save).toBeEnabled();
+  await expect(said).toHaveText("Saved");
   await expect(log.locator(":scope > li").first()).toContainText("This map has");
   expect(Math.abs((await first.boundingBox())!.y - top)).toBeLessThan(2);
 
@@ -1824,7 +1807,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   expect(problems).toEqual([]);
 });
 
-test("a workspace opened again is as its user's hand left it: a dock folded, the tab shown, the launcher's panel open, and a feature marked under its name, nothing unsaved; the dock unfolds at the width it had", async ({ page }) => {
+test("a workspace opened again is as its user's hand left it: a dock folded, the tab shown, the launcher's panel open, and a feature marked under its name, nothing written; the dock unfolds at the width it had", async ({ page }) => {
   const asks = { layer: LAYER_ID, ignoreFilter: true, outFields: ["Case_Numbe"], zoom: false, select: "none" };
   const placed = (key: string, index: number, at: object) => [
     { call: "queryFeatures", args: { ...asks, description: key } },
@@ -1835,6 +1818,7 @@ test("a workspace opened again is as its user's hand left it: a dock folded, the
       { call: "findPlace", args: { text: "the station" } }, { call: "zoomTo", args: { place: "p1" } }, { call: "markFeatures", args: { how: "add", layer: LAYER_ID, objectIds: [1] } },
       ...placed("docked", 1, { edge: "left" }), ...placed("launched", 2, { controller: "top-right" }),
       ...placed("first", 3, { side: "bottom", of: "map", share: 30 }), ...placed("second", 4, { tabWith: "first" }),
+      { say: "As you left it." },
     ],
   });
   page.on("dialog", (dialog) => void dialog.accept());
@@ -1849,7 +1833,7 @@ test("a workspace opened again is as its user's hand left it: a dock folded, the
   const first = page.locator('.workspace-panel[data-panel="first"]');
   const second = page.locator('.workspace-panel[data-panel="second"]');
   const held = page.locator(".map-held");
-  const said = page.locator(".workspace-save > [role]");
+  const said = saidOf(page);
   await expect(second).toBeVisible();
   const width = (await dock.boundingBox())!.width;
   await page.locator(".dv-tab", { hasText: "Cases first" }).click();
@@ -1866,22 +1850,191 @@ test("a workspace opened again is as its user's hand left it: a dock folded, the
   };
   await asLeft();
   const marked = await held.textContent();
-  await page.locator(".workspace-save > button").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(said).toHaveText(/^Saved/);
+  // None of it is written by itself, but with what is said next.
+  await ask(page, "is it so?");
+  await expect(page.getByText("As you left it.")).toBeVisible();
+  await expect(said).toHaveText("Saved");
+  await asLeft();
+  const kept = JSON.stringify(await recordsOf(page));
   const [models, narrowed] = [stubs.modelRequests.length, (await dock.boundingBox())!.width];
   expect(narrowed).toBeLessThan(width / 2);
 
   await page.reload();
-  await expect(page.locator(".workspace-save > button")).toBeEnabled();
+  await expect(said).toHaveText("Saved");
   await asLeft();
   await expect(held).toHaveText(marked!);
-  await page.waitForTimeout(500);
-  await expect(said, "opened, nothing is unsaved").toHaveText("");
+  await page.waitForTimeout(1_500);
+  expect(JSON.stringify(await recordsOf(page)), "opened, nothing is written").toBe(kept);
   expect(Math.abs((await dock.boundingBox())!.width - narrowed)).toBeLessThan(3);
   expect([stubs.modelRequests.length, stubs.geocodes.length]).toEqual([models, 1]);
   await dock.getByRole("button", { name: "Expand Cases docked" }).click();
   await expect.poll(async () => Math.abs((await dock.boundingBox())!.width - width)).toBeLessThan(12);
+});
+
+test("a workspace opened and only looked at is not written and stays where it is listed: not as a panel is asked again on the view, nor as the page is resized and fits its panels; a panel moved by hand is, and it is then the first", async ({ page }) => {
+  const asks = { layer: LAYER_ID, outFields: ["Case_Numbe"], zoom: false, select: "none" };
+  const stubs = await openMap(page, {
+    model: [
+      { call: "queryFeatures", args: { ...asks, description: "All" } },
+      { call: "send_ui", args: { ui: "row = Text($Case_Numbe)\nroot = List(_template($/results/r1/rows, row))", say: "All.", place: { key: "all", title: "All cases", at: { side: "left", of: "map", share: 30 } } } },
+      // Last, as it is asked again by itself, which takes numbers.
+      { call: "queryFeatures", args: { ...asks, description: "In view", spatial: { view: true } } },
+      { call: "send_ui", args: { ui: "row = Text($Case_Numbe)\nroot = List(_template($/results/r2/rows, row))", say: "In view.", place: { key: "seen", title: "Cases in view", watch: ["view"], at: { side: "left", of: "all", share: 50 } } } },
+      { say: "Newer." },
+    ],
+  });
+  const said = saidOf(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const panel = (key: string) => page.locator(`.workspace-panel[data-panel="${key}"]`);
+  for (const [index, text] of ["What is there?", "And in view?"].entries()) {
+    await ask(page, text);
+    await expect(page.locator(".chat-user")).toHaveCount(index + 1);
+    await expect(page.getByTestId("chat-pending")).toBeHidden();
+  }
+  await expect(page.locator(".chat-log").getByRole("alert")).toHaveCount(0);
+  await page.waitForTimeout(1_200);
+  await expect(said).toHaveText("Saved");
+  const older = page.url();
+  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await ask(page, "A newer one");
+  await expect(page.getByText("Newer.")).toBeVisible();
+  await expect(said).toHaveText("Saved");
+  const before = JSON.stringify(await recordsOf(page));
+
+  await page.goto(older);
+  await expect(said).toHaveText("Saved");
+  await expect(panel("seen")).toBeVisible();
+  const asked = stubs.queries.length;
+  const wide = page.viewportSize()!;
+  const drawn = await page.locator(".dv-groupview").count();
+  await page.setViewportSize({ width: 700, height: 560 });
+  await expect.poll(() => stubs.queries.length, "asked again on the view").toBeGreaterThan(asked);
+  await expect.poll(() => page.locator(".dv-groupview").count(), "with less room its panels are tabs of one").toBeLessThan(drawn);
+  await page.waitForTimeout(1_500);
+  await page.setViewportSize(wide);
+  await expect(page.locator(".dv-groupview")).toHaveCount(drawn);
+  await page.waitForTimeout(1_500);
+  await expect(said).toHaveText("Saved");
+  expect(JSON.stringify(await recordsOf(page))).toBe(before);
+  const titles = page.locator(".workspace-cards .map-card-title");
+  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await expect(titles).toHaveText(["A newer one", "What is there?"]);
+
+  await titles.last().click();
+  await expect(said).toHaveText("Saved");
+  const map = page.locator(".map-app-map");
+  const box = (await map.boundingBox())!;
+  await page.locator(".dv-tab", { hasText: "All cases" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
+  await expect.poll(async () => (await panel("all").boundingBox())!.y).toBeGreaterThan(box.y + box.height / 2);
+  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await expect(titles).toHaveText(["What is there?", "A newer one"]);
+});
+
+test("a workspace changed in another tab since is written no more here, and says so on the page: it goes on, and is kept as a copy, saved from then on, or let go of for the latest; one deleted there is saved as new, or left", async ({ page }) => {
+  const stubs = await openMap(page, { model: ["One.", "Theirs.", "Mine.", "Copied.", "Theirs again.", "Lost.", "Alone."].map((say) => ({ say })) });
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.accept(); });
+  const said = saidOf(page);
+  const users = (of: Page) => of.locator(".chat-user");
+  const notice = page.locator(".workspace-lost");
+  const say = async (of: Page, text: string, answer: string) => {
+    await ask(of, text);
+    await expect(of.getByText(answer, { exact: true })).toBeVisible();
+    await expect(of.getByTestId("chat-pending")).toBeHidden();
+  };
+  await say(page, "First", "One.");
+  await expect(said).toHaveText("Saved");
+  const address = page.url();
+  const opening = page.context().waitForEvent("page");
+  await page.evaluate((to) => { window.open(to); }, address);
+  const other = await opening;
+  await expect(saidOf(other)).toHaveText("Saved");
+  await say(other, "Second", "Theirs.");
+  await expect(saidOf(other)).toHaveText("Saved");
+
+  await users(page).first().evaluate((element) => { (window as unknown as { same: Element }).same = element; });
+  const same = () => users(page).first().evaluate((element) => (window as unknown as { same: Element }).same === element);
+  await say(page, "Elsewhere", "Mine.");
+  await expect(notice).toContainText("This was changed in another tab, so what you do here is no longer saved.");
+  await expect(said).toHaveText("Not saved");
+  expect(await recordsOf(page)).toHaveLength(1);
+  await notice.getByRole("button", { name: "Keep this as a copy" }).click();
+  await expect(said).toHaveText("Saved");
+  await expect(notice).toHaveCount(0);
+  await expect(page).not.toHaveURL(address);
+  await expect(page.locator(".workspace-title")).toHaveText("First (copy)");
+  await say(page, "Go on", "Copied.");
+  await expect(said).toHaveText("Saved");
+  expect(await same(), "the page is the same").toBe(true);
+  const sizes = async () => (await recordsOf(page)).map(({ title, conversation }) => [title, (conversation as { entries: unknown[] }).entries.length]).sort(([one], [other]) => String(one).localeCompare(String(other)));
+  expect(await sizes()).toEqual([["First", 4], ["First (copy)", 6]]);
+
+  // The latest instead: what is here is let go of, with nothing asked.
+  const copy = page.url();
+  await other.evaluate((to) => { location.href = to; }, copy);
+  await expect(users(other)).toHaveCount(3);
+  await expect(saidOf(other)).toHaveText("Saved");
+  await say(other, "Theirs too", "Theirs again.");
+  await expect(saidOf(other)).toHaveText("Saved");
+  await say(page, "Mine too", "Lost.");
+  await notice.getByRole("button", { name: "Open the latest" }).click();
+  await expect(said).toHaveText("Saved");
+  await expect(users(page)).toHaveText(["First", "Elsewhere", "Go on", "Theirs too"]);
+
+  // Deleted there: saved as new, then left for good.
+  const remove = () => other.evaluate(() => new Promise<void>((resolve) => {
+    const open = indexedDB.open("agentic-workspace");
+    open.onsuccess = () => {
+      const change = open.result.transaction("workspaces", "readwrite");
+      change.objectStore("workspaces").clear();
+      change.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  }));
+  await remove();
+  await say(page, "Still here?", "Alone.");
+  await expect(notice).toContainText("This was deleted in another tab");
+  expect(await recordsOf(page), "never made again unasked").toEqual([]);
+  await notice.getByRole("button", { name: "Save as new" }).click();
+  await expect(said).toHaveText("Saved");
+  await expect(page).not.toHaveURL(copy);
+  expect(await sizes()).toEqual([["First (copy)", 10]]);
+  await remove();
+  // A question no answer comes to is a change all the same.
+  await ask(page, "And now?");
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Leave without saving" }).click();
+  await expect(page.getByText(/^None yet\./)).toBeVisible();
+  expect(await recordsOf(page)).toEqual([]);
+  expect(dialogs, "nothing is asked over the page").toEqual([]);
+  expect(stubs.modelRequests.length).toBeGreaterThan(6);
+});
+
+test("Back pressed as a workspace is first being saved waits for it and asks nothing: it is saved once, and Forward comes to it under its own address", async ({ page }) => {
+  await stub(page, { model: [{ say: "Kept." }] });
+  await seedCredential(page);
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => { dialogs.push(dialog.type()); void dialog.accept(); });
+  await page.goto("/");
+  await page.locator(".map-card").first().click();
+  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
+  // Its write is slow to begin, and Back is pressed as it does.
+  await page.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype;
+    let first = true;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...given: Parameters<typeof transaction>) {
+      const made = transaction.apply(this, given);
+      if (first && given[1] === "readwrite") { first = false; history.back(); }
+      return made;
+    } as typeof transaction;
+  });
+  await ask(page, "Keep this");
+  await expect(page.getByRole("region", { name: "Recent workspaces" }).getByRole("link", { name: "Keep this" })).toBeVisible();
+  expect(await recordsOf(page)).toHaveLength(1);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(page.locator(".chat-user")).toHaveText("Keep this");
+  await expect(saidOf(page)).toHaveText("Saved");
+  expect(dialogs).toEqual([]);
 });
 
 test("a saved app, exported as a file of its definition and imported as a new app, opens with what its map holds and its starters, before any model call; a starter asks itself; a file that is no definition is refused, saying why", async ({ page }) => {
@@ -1928,7 +2081,7 @@ test("a saved app, exported as a file of its definition and imported as a new ap
   expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("Which type of case is most common?");
 });
 
-test("a workspace's open panels are saved as a new app with no builder: its filter written into the panel asked inside it, its texts written by one request that never has a row, one changed by hand; the workspace stays as unsaved as it was; the app opens in a tab of its own, signed in, with the same panels where they sat and the same numbers, and no model", async ({ page }) => {
+test("a workspace's open panels are saved as a new app with no builder: its filter written into the panel asked inside it, its texts written by one request that never has a row, one changed by hand; the workspace stays as it was; the app opens in a tab of its own, signed in, with the same panels where they sat and the same numbers, and no model", async ({ page }) => {
   const stubs = await openMap(page, {
     model: [
       { call: "setLayerFilter", args: { layer: LAYER_ID, where: "Year = 2015", description: "2015" } },
@@ -1962,12 +2115,12 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
     return [left!.x < map!.x, below!.y > map!.y + 100];
   };
   expect(await placed(page)).toEqual([true, true]);
-  const said = page.locator(".workspace-save > [role]");
-  await expect(said).toHaveText("Unsaved changes");
+  await expect(saidOf(page)).toHaveText("Saved");
+  const [address, workspace] = [page.url(), JSON.stringify(await recordsOf(page))];
 
   await saveAs.click();
   const dialog = page.getByRole("dialog", { name: "Save as app" });
-  await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue("ChicagoCr");
+  await expect(dialog.getByRole("textbox", { name: "Title" }), "never a question of the conversation").toHaveValue("ChicagoCr");
   const card = (name: string) => dialog.getByRole("region", { name });
   const purpose = (name: string) => card(name).getByRole("textbox", { name: "What it answers" });
   await expect(purpose("Cases by type")).toHaveValue("Counts the 2015 cases by type.");
@@ -1982,8 +2135,7 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   await dialog.getByRole("button", { name: "Save app" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".workspace-save-as")).toContainText("Saved as app.");
-  await expect(said, "the workspace itself was not saved").toHaveText("Unsaved changes");
-  expect(page.url()).toContain(`webmap=${ITEM_ID}`);
+  expect([page.url(), JSON.stringify(await recordsOf(page))], "the workspace is as it was").toEqual([address, workspace]);
   const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(kept).toContain("Lists all the cases there are.");
   for (const absent of [STUB_TOKEN, "HY290547", "ROBBERY", "Count the 2015"]) expect(kept).not.toContain(absent);

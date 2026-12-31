@@ -18,13 +18,15 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Home** (`/`): the workspaces you saved last, and your latest web maps to start a new one on; **New workspace**, on every page beside it,
   picks from all of them, or by an item id. You talk about the map in a workspace of its own
   (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
-  new workspace. Leaving one with something unsaved asks first.
-- **Save** in a workspace keeps its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
+  new workspace.
+- A workspace **saves itself** once you ask something, as each answer ends and shortly after you change something by hand: its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
   and conversation, in this browser, for your account. Answers in the chat keep what they showed; panels are asked again. Its first
-  question is offered as its title, which renames it when clicked. It then has an address of its own, `/workspace?id=…`, and is under
+  question is its title, which renames it when clicked. It then has an address of its own, `/workspace?id=…`, and is under
   **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, to go on with; what could not
   be put back is said, to try again or remove.
-- **Save as app** in a workspace, saved or not, makes a new app of its open panels, where they sit, with no builder. A panel of what
+  The header says whether it is saved; what fails can be tried again. Changed or deleted in another tab, it is saved no more here until you
+  open the latest, or keep what you have as another. Leaving asks first only where something could not be saved, or an answer is on its way.
+- **Save as app** in a workspace makes a new app of its open panels, where they sit, with no builder. A panel of what
   holds only here (a place looked up, features by id) is fixed by the model, or left out; one with a fixed date is kept once you say so. Each
   condition stays fixed, is given to the app's users to choose, or is removed; you see the changed panel before it is used, and can undo it. A map filter is
   written into the panels asked inside it, or left out, as you choose. What each panel answers, what the app is for and its starter

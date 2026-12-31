@@ -2,34 +2,37 @@
  * A workspace: the app's own page (`AppPage`) on the map its address names (`?webmap=`), or a saved one (`?id=`), set out
  * again with no model. Its map, beside its title, chooses another, which is another workspace; its title renames it.
  *
- * It is saved when its user says so, conversation and all, under a title they give the first time, its address then its
- * own; the page stays as it is. Leaving asks first while something is unsaved. Its open panels may be saved as an app (`SaveAsApp.tsx`), which changes nothing of it: it is as
- * unsaved as it was.
+ * Once something was asked in it, it is kept as it goes on (`runtime/agent/autosave.ts`), conversation and all, under its first question,
+ * its address then its own; the page stays as it is. The masthead says whether what is here is saved. Where another tab
+ * saved or deleted it since, that is said over the map, with what may become of what is here. Leaving waits for what is
+ * being written, and asks only where something is in no record. Its open panels may be saved as an app
+ * (`SaveAsApp.tsx`), which changes nothing of it.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { DEFAULT_INTENT, definitionFromAddress, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { DEFAULT_INTENT, definitionFromAddress, MAX_TITLE_CHARACTERS, type MapAppDefinition } from "@agentic-workspace/definition/app-definition.js";
 import type { AppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WorkspaceOwner, WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
+import { createAutosave, type Autosave, type AutosaveState } from "@agentic-workspace/runtime/agent/autosave.js";
 import type { SavedWorkspace, WorkspaceStatus } from "@agentic-workspace/runtime/agent/saved-workspace.js";
 import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
 import type { ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { navigate, useLeaveWarning } from "@agentic-workspace/web/navigation.js";
+import { navigate, useLeaveGuard, type LeaveGuard } from "@agentic-workspace/web/navigation.js";
 import { NewWorkspace } from "./NewWorkspace.js";
 import { SaveAsApp } from "./SaveAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
 import { workspaces as store } from "./workspaces.js";
 
-const BUSY = "Wait until it has answered and its panels are up to date.";
-const NOT_WHOLE = "Not opened whole, so it cannot be saved. Open it again.";
 const WORKSPACES = { to: "/workspaces", label: "All workspaces" };
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What leaving loses, in the words it is asked with; null for nothing. */
-function lossOf(saved: boolean, unsaved: boolean): string | null {
-  if (!unsaved) return null;
-  return saved ? "Leave this workspace? What changed since it was saved will be lost." : "Leave this workspace? Its conversation and panels are not saved, and will be lost.";
+function lossOf(autosave: Autosave<WorkspaceRecord>): string | null {
+  const loses = autosave.loses();
+  if (!loses) return null;
+  if (loses === "answer") return "Leave now? The answer on its way will be lost.";
+  return autosave.getState().record ? "Leave now? What changed since it was last saved will be lost." : "Leave now? What is here could not be saved, and will be lost.";
 }
 
 /** What an address opens: a map to start on, or a saved workspace. */
@@ -69,12 +72,12 @@ interface WorkspacePageProps {
 }
 
 export function WorkspacePage({ search, apps, owner, connection }: WorkspacePageProps) {
-  // As the page opened: saving gives it an address of its own, which opens nothing anew.
-  const [address] = useState(search);
+  // As the page opened: being saved gives it an address of its own, which opens nothing anew.
+  const [address, setAddress] = useState({ search });
   const [opened, setOpened] = useState<Read>();
   useEffect(() => {
     let current = true;
-    void read(address, owner).then((next) => {
+    void read(address.search, owner).then((next) => {
       if (!current) return;
       if (next === "nothing") navigate("/", { replace: true });
       else setOpened(next);
@@ -83,50 +86,36 @@ export function WorkspacePage({ search, apps, owner, connection }: WorkspacePage
   }, [address, owner.portal, owner.username]);
   if (!opened || opened === "nothing") return null;
   if ("error" in opened) return <NoAppPage heading={opened.heading} back={WORKSPACES}><p>{opened.error}</p></NoAppPage>;
-  return <OpenWorkspace opened={opened} apps={apps} owner={owner} connection={connection} />;
+  return <OpenWorkspace opened={opened} apps={apps} owner={owner} connection={connection} onOpenLatest={(id) => { setOpened(undefined); setAddress({ search: `?id=${id}` }); }} />;
 }
 
 const IDLE: WorkspaceStatus = { busy: true, unsaved: false, lost: [] };
 
-function OpenWorkspace({ opened: { definition, record }, apps, owner, connection }: Omit<WorkspacePageProps, "search"> & { readonly opened: Opened }) {
+function OpenWorkspace({ opened: { definition, record }, apps, owner, connection, onOpenLatest }: Omit<WorkspacePageProps, "search"> & {
+  readonly opened: Opened;
+  /** Opens the record as it is now, in place of what is here. */
+  onOpenLatest(id: string): void;
+}) {
   const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
-  const [saved, setSaved] = useState(record);
   const subscribe = useCallback((listener: () => void) => workspace?.subscribe(listener) ?? (() => undefined), [workspace]);
   const status = useSyncExternalStore(subscribe, () => workspace?.getStatus() ?? IDLE);
-  useLeaveWarning(lossOf(saved !== undefined, status.unsaved));
-
-  /** Keeps the workspace as it is now; why not, when it was not. */
-  async function keep(title?: string): Promise<string | undefined> {
-    if (!workspace || workspace.getStatus().busy) return `Not saved. ${BUSY}`;
-    try {
-      const content = workspace.content();
-      const whole = { ...content, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) };
-      let result = await store.save(owner, whole, saved ? { id: saved.id, savedAt: saved.savedAt } : { title: title! });
-      if ("refused" in result && saved) {
-        if (result.refused === "newer") {
-          if (!confirm("This workspace was saved in another tab since you opened it. Replace what was saved there with what is here?")) return "Not saved: another tab saved it since you opened it.";
-          result = await store.save(owner, whole, { id: saved.id, savedAt: "any" });
-        }
-        if ("refused" in result) {
-          if (!confirm("This workspace was deleted in another tab. Save it as a new one?")) return "Not saved: it was deleted in another tab.";
-          result = await store.save(owner, whole, { title: saved.title });
-        }
-      }
-      if ("refused" in result) return "Not saved.";
-      workspace.kept(content);
-      setSaved(result.saved);
-      navigate(`/workspace?id=${result.saved.id}`, { replace: true });
-      return undefined;
-    } catch (error) {
-      return `Not saved: ${reasonOf(error)}`;
-    }
-  }
+  const [autosave] = useState(() => createAutosave<WorkspaceRecord>({
+    ...(record ? { opened: record } : {}),
+    save: (content, as) => store.save(owner, { ...content, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }, as),
+    titleFrom,
+    onMade: ({ id }) => navigate(`/workspace?id=${id}`, { replace: true }),
+  }));
+  useEffect(() => () => autosave.dispose(), [autosave]);
+  const keeping = useSyncExternalStore(autosave.subscribe, autosave.getState);
+  const { record: saved } = keeping;
+  const [guard] = useState<LeaveGuard>(() => ({ pending: autosave.pending, settle: autosave.settle, loses: () => lossOf(autosave) }));
+  useLeaveGuard(guard);
 
   /** Its name alone, at once: nothing else of it is saved. Why not, when it was not. */
   async function rename(title: string): Promise<string | undefined> {
     try {
       await store.rename(owner, saved!.id, title);
-      setSaved((now) => now && { ...now, title });
+      autosave.renamed(title);
       return undefined;
     } catch (error) {
       return reasonOf(error);
@@ -137,16 +126,20 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
     <AppPage
       definition={definition}
       connection={connection}
-      keeping={{ ...(saved ? { opening: saved } : {}), onStarted: setWorkspace }}
-      notice={<Lost workspace={workspace} status={status} />}
+      keeping={{ ...(saved ? { opening: saved } : {}), onStarted: (next) => { setWorkspace(next); autosave.follow(next); } }}
+      notice={<>
+        <Elsewhere autosave={autosave} keeping={keeping} owner={owner} onOpenLatest={onOpenLatest} />
+        <Lost workspace={workspace} status={status} />
+      </>}
       heading={(title) => <>
         {saved && <Title title={saved.title} rename={rename} />}
         <MapChip title={title} current={definition.map.itemId} connection={connection} />
       </>}
       actions={(title) => (
-        <Save title={saved ? undefined : title} status={status} workspace={workspace} keep={keep}>
-          <SaveAsApp title={saved?.title ?? title} definition={definition} status={status} workspace={workspace} apps={apps} />
-        </Save>
+        <span className="workspace-save">
+          <Keeping keeping={keeping} onRetry={autosave.retry} />
+          <SaveAsApp title={saved && namedByHand(saved.title, workspace) ? saved.title : title} definition={definition} status={status} workspace={workspace} apps={apps} />
+        </span>
       )}
     />
   );
@@ -161,69 +154,81 @@ function Title({ title, rename }: { readonly title: string; rename(title: string
   </>;
 }
 
-const MAX_SUGGESTED = 60;
+const MAX_FROM_QUESTION = 60;
 
-/** A workspace's first question as a title to begin from, cut at a word where it has them. */
+/** A workspace's first question as its title until it is renamed, cut at a word where it has them. */
 function titleFrom(question: string): string {
   const words = question.replace(/\s+/g, " ").trim();
   const letters = [...words];
-  if (letters.length <= MAX_SUGGESTED) return words;
-  const cut = letters.slice(0, MAX_SUGGESTED - 1).join("");
+  if (letters.length <= MAX_FROM_QUESTION) return words;
+  const cut = letters.slice(0, MAX_FROM_QUESTION - 1).join("");
   const space = cut.lastIndexOf(" ");
-  return `${space > MAX_SUGGESTED / 2 ? cut.slice(0, space) : cut}…`;
+  return `${space > MAX_FROM_QUESTION / 2 ? cut.slice(0, space) : cut}…`;
 }
 
-/**
- * Save, at the end of what it says and what else is done, so it stays where it is as those change. It is the page's primary
- * button only while something is unsaved, and pressed all the same without: the view and folded docks are kept with it, and
- * are never unsaved.
- */
-function Save({ title, status, workspace, keep, children }: {
-  /** What it would be called with nothing asked in it, until it is first saved. */
-  readonly title: string | undefined;
-  readonly status: WorkspaceStatus;
-  readonly workspace: SavedWorkspace | null;
-  keep(title?: string): Promise<string | undefined>;
-  readonly children: ReactNode;
-}) {
-  const [naming, setNaming] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [said, setSaid] = useState<{ readonly text: string; readonly failed?: true }>();
-  /** Panels whose user set something and has not run it: said only while there is one. */
-  const [unsent, setUnsent] = useState<readonly string[]>([]);
-  const unsentWords = unsent.length > 0
-    ? `${unsent.map((each) => `“${each}”`).join(", ")} ${unsent.length === 1 ? "has" : "have"} an input set but not run: saved as last run.` : "";
+/** Another name than the one it was made apart from. */
+function copyOf(title: string): string {
+  const mark = " (copy)";
+  return `${title.slice(0, MAX_TITLE_CHARACTERS - mark.length).trimEnd()}${mark}`;
+}
 
-  async function save(name?: string): Promise<string | undefined> {
-    setSaving(true);
-    setUnsent(workspace?.unsent() ?? []);
-    const why = await keep(name);
-    setSaving(false);
-    setSaid(why === undefined ? { text: "Saved." } : { text: why, failed: true });
-    return why;
+/** Whether its user named it: its first question is the conversation's, and none of that is an app's. */
+function namedByHand(title: string, workspace: SavedWorkspace | null): boolean {
+  const own = titleFrom(workspace?.firstAsked() ?? "");
+  return title !== own && title !== copyOf(own);
+}
+
+/** Whether what is here is saved, and if not why, to try again. */
+function Keeping({ keeping: { phase, reason, unsent }, onRetry }: { readonly keeping: AutosaveState<WorkspaceRecord>; onRetry(): void }) {
+  if (phase === "failed") {
+    const words = `Not saved: ${reason}`;
+    return <>
+      <span className="dialogue-error" role="alert" title={words}>{words}</span>
+      <button type="button" className="secondary-button" onClick={onRetry}>Retry</button>
+    </>;
   }
+  if (phase === "elsewhere") return <span className="dialogue-error" role="status">Not saved</span>;
+  const words = phase === "saving" ? "Saving…" : phase === "saved" ? unsent ? "Saved, except inputs not run" : "Saved" : "";
+  return <span className="subtle" role="status" title={words}>{words}</span>;
+}
 
-  const words = said?.failed ? said.text : status.unsaved ? "Unsaved changes" : said ? [said.text, unsentWords].filter(Boolean).join(" ") : "";
+/** Another tab saved or deleted this since: nothing of either is lost by what its user chooses, but what they say to let go of. */
+function Elsewhere({ autosave, keeping: { elsewhere, record }, owner, onOpenLatest }: {
+  readonly autosave: Autosave<WorkspaceRecord>;
+  readonly keeping: AutosaveState<WorkspaceRecord>;
+  readonly owner: WorkspaceOwner;
+  onOpenLatest(id: string): void;
+}) {
+  const [failed, setFailed] = useState<string>();
+  if (!elsewhere || !record) return null;
+  /** What is here is let go of only once there is another to open. */
+  async function openLatest() {
+    try {
+      const found = await store.get(owner, record!.id);
+      if (!found) { autosave.gone(); return; }
+      if ("error" in found) setFailed(`It cannot be opened: ${found.error}`);
+      else onOpenLatest(record!.id);
+    } catch (error) {
+      setFailed(`It cannot be opened: ${reasonOf(error)}`);
+    }
+  }
   return (
-    <span className="workspace-save">
-      <span className={said?.failed ? "dialogue-error" : "subtle"} role={said?.failed ? "alert" : "status"} title={words}>{words}</span>
-      {children}
-      <button
-        type="button" className={status.unsaved ? "primary-button" : "secondary-button"} disabled={status.busy || saving || status.failed !== undefined}
-        title={status.failed !== undefined ? NOT_WHOLE : status.busy ? BUSY : "Save the map, panels, layout and conversation"}
-        onClick={() => {
-          if (title === undefined) { void save(); return; }
-          setUnsent(workspace?.unsent() ?? []);
-          setNaming(true);
-        }}
-      >{saving ? "Saving…" : "Save"}</button>
-      {naming && (
-        <TitleDialog heading="Save the workspace" title={titleFrom(workspace?.firstAsked() ?? title ?? "")} action="Save" onClose={() => setNaming(false)} onNamed={save}>
-          <p className="subtle">Its map, panels, layout and conversation are saved in this browser.</p>
-          {unsentWords && <p className="subtle">{unsentWords}</p>}
-        </TitleDialog>
-      )}
-    </span>
+    <section className="workspace-lost" role="alert">
+      <ul>
+        <li>
+          {elsewhere === "newer" ? <>
+            <span>This was changed in another tab, so what you do here is no longer saved. Opening the latest lets go of what changed here.</span>
+            <button type="button" className="link-button" onClick={() => void openLatest()}>Open the latest</button>
+            <button type="button" className="link-button" onClick={() => autosave.separate(copyOf(record.title))}>Keep this as a copy</button>
+          </> : <>
+            <span>This was deleted in another tab, so what you do here is no longer saved.</span>
+            <button type="button" className="link-button" onClick={() => autosave.separate(record.title)}>Save as new</button>
+            <button type="button" className="link-button" onClick={() => { autosave.dispose(); navigate(WORKSPACES.to); }}>Leave without saving</button>
+          </>}
+          {failed && <span className="dialogue-error">{failed}</span>}
+        </li>
+      </ul>
+    </section>
   );
 }
 

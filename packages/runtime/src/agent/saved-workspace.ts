@@ -3,8 +3,8 @@
  *
  * Kept: the map's state (`MapSession.saved`), each open panel by the surface it draws and what its queries were last
  * asked with, those its user closed by their surface, the workspace's layout, how its user's hand left the panels, and the
- * conversation (`saved-conversation.ts`). Of a panel's results, only the ids. Nothing is saved by itself: the page asks for
- * what the workspace holds now (`content`), and says when it was kept (`kept`).
+ * conversation (`saved-conversation.ts`). Of a panel's results, only the ids. When it is saved is not decided here (`autosave.ts`):
+ * it is told of each change (`onEdited`), asks for what the workspace holds now (`content`), and says when that was kept (`kept`).
  *
  * Opened: the conversation first, taken back from the record before there is a map (`takeBack`) and only read until all of it
  * is set out, then the map, then each open panel made again from its queries with
@@ -44,6 +44,10 @@ export interface WorkspaceStatus {
   /** It is being opened, an answer is on its way, or something is being asked: what it holds now is about to change. */
   readonly busy: boolean;
   readonly unsaved: boolean;
+  /** Busy with an answer to its user, not only panels asked again. */
+  readonly answering?: true;
+  /** A panel holds something its user set or drew and has not asked with, which is not kept. */
+  readonly unsent?: true;
   readonly lost: readonly LostItem[];
   /** No panel is open. */
   readonly empty?: true;
@@ -54,14 +58,17 @@ export interface WorkspaceStatus {
 export interface SavedWorkspace {
   getStatus(): WorkspaceStatus;
   subscribe(listener: () => void): () => void;
+  /**
+   * Told each time something kept changed by its user's hand or an answer, so what it holds is unsaved: not the view, a
+   * dock folded, a panel asked again, the page fitting the layout to its room, nor the opening itself.
+   */
+  onEdited(listener: () => void): () => void;
   /** What the workspace holds now, to be kept. Throws where it was not opened whole (`WorkspaceStatus.failed`). */
   content(): WorkspaceContent;
   /** `content` was kept: what the workspace holds is unsaved only where it is not that. */
   kept(content: WorkspaceContent): void;
   /** The first question asked in it, if any was. */
   firstAsked(): string | undefined;
-  /** The titles of panels holding something their user set or drew and has not asked with, which is not kept. */
-  unsent(): string[];
   /** Tries something lost once more. */
   retry(item: LostItem): Promise<void>;
   /** Lets go of something lost: it is kept no more, and a panel asked inside a filter may then be opened without it. */
@@ -169,23 +176,42 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     ];
   }
 
+  /** What was last kept, and what the workspace was last seen to hold. */
   let last = compared();
+  let seen = last;
   /** What the workspace held as each content was gathered: what is said while it is being written is not in it. */
   const gathered = new WeakMap<WorkspaceContent, Compared>();
+  let latest: WorkspaceContent | undefined;
   const listeners = new Set<() => void>();
-  const read = (): WorkspaceStatus => {
-    const busy = transcript.getState().busy || panels.asking() || asking > 0;
+  const editedListeners = new Set<() => void>();
+  const differs = (one: Compared, other: Compared) => one.held !== other.held || one.layout !== other.layout || one.said !== other.said;
+  const read = (now: Compared): WorkspaceStatus => {
+    const answering = transcript.getState().busy;
+    const busy = answering || panels.asking() || asking > 0;
     if (failure !== undefined) return { busy, unsaved: false, lost: [], failed: failure };
-    const now = compared();
-    return { busy, unsaved: !settingOut && (now.held !== last.held || now.layout !== last.layout || now.said !== last.said), lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
+    return { busy, ...(answering ? { answering: true as const } : {}), unsaved: !settingOut && differs(now, last), ...(workspace.getState().panels.some((panel) => panels.hasUnsent(panel)) ? { unsent: true as const } : {}), lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
   };
-  let status = read();
+  let status = read(last);
   function changed(): void {
     if (disposed) return;
-    const next = read();
-    if (JSON.stringify(next) === JSON.stringify(status)) return;
-    status = next;
-    for (const listener of listeners) listener();
+    const now = compared();
+    const next = read(now);
+    const edited = next.unsaved && differs(now, seen);
+    seen = now;
+    if (JSON.stringify(next) !== JSON.stringify(status)) {
+      status = next;
+      for (const listener of listeners) listener();
+    }
+    if (edited) for (const listener of editedListeners) listener();
+  }
+
+  /** What each open panel's user sets in it, told as it is set: only its own view knows. */
+  const setIn = new Map<S, () => void>();
+  function followInputs(): void {
+    const open = new Set(workspace.getState().panels.map(({ view }) => view));
+    for (const [view, stop] of setIn) if (!open.has(view)) { stop(); setIn.delete(view); }
+    // Told once it is written, not amid it.
+    for (const view of open) if (!setIn.has(view)) setIn.set(view, view.onWritten?.("/inputs", () => queueMicrotask(changed)) ?? (() => undefined));
   }
 
   async function during<T>(running: Promise<T>): Promise<T> {
@@ -247,10 +273,18 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   }
 
   const unfollow = [
-    workspace.subscribe(changed), transcript.subscribe(changed), panels.onAsking(changed), session.saved.onChange(changed),
+    workspace.subscribe(() => { followInputs(); changed(); }), transcript.subscribe(changed), panels.onAsking(changed), session.saved.onChange(changed),
     session.onSelectionChange(changed), session.port.onFilterChange(changed), session.port.onVisibilityChange(changed), session.onMarksChange(changed),
-    workspace.onFitted((was, now) => { if (JSON.stringify(was ?? null) === last.layout) last = { ...last, layout: JSON.stringify(now ?? null) }; }),
+    // The page's own doing: what is compared moves with it, what is being written too.
+    workspace.onFitted((was, now) => {
+      const [before, after] = [JSON.stringify(was ?? null), JSON.stringify(now ?? null)];
+      const fitted = (held: Compared): Compared => (held.layout === before ? { ...held, layout: after } : held);
+      last = fitted(last);
+      seen = fitted(seen);
+      if (latest) gathered.set(latest, fitted(gathered.get(latest)!));
+    }),
   ];
+  followInputs();
   const ready = opening ? open(opening) : Promise.resolve();
 
   return {
@@ -260,11 +294,16 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    onEdited(listener) {
+      editedListeners.add(listener);
+      return () => { editedListeners.delete(listener); };
+    },
     content() {
       if (failure !== undefined) throw new Error(`the workspace was not opened whole (${failure}); open it again`);
       const { panels: open, closed } = workspace.getState();
       const content = { ...held(), conversation: conversation.capture([...open, ...closed].flatMap(({ shows }) => shows)) };
       gathered.set(content, compared());
+      latest = content;
       return content;
     },
     kept(given) {
@@ -282,7 +321,6 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       });
     },
     firstAsked: () => transcript.getState().entries.find((entry) => entry.kind === "user")?.text,
-    unsent: () => workspace.getState().panels.filter((panel) => panels.hasUnsent(panel)).map(({ title }) => title),
     reopen,
     during,
     retry: ({ kind, id }) => (kind === "panel" ? options.show(id) : during(session.saved.retry(id))),
@@ -293,6 +331,8 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     dispose() {
       disposed = true;
       listeners.clear();
+      editedListeners.clear();
+      setIn.forEach((stop) => stop());
       unfollow.forEach((stop) => stop());
     },
   };

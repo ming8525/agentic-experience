@@ -81,8 +81,11 @@ Each names its check; `(no check yet)` marks one without.
 
 Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 
-- A workspace is saved only when its user says so, never while something is being asked, and what was not saved is never
-  said to be.
+- A workspace saves itself once something was asked in it, a turn stopped or failed too: as each turn ends, and shortly after its
+  user's hand changed something, never while something is being asked. Nothing changed, nothing is written, so it stays where it is
+  listed. One write at a time, of one record, whatever changes or fails as it is first made. What failed is tried again only as its user asks
+  or with the next change, and what was not saved is never said to be (`runtime/src/agent/autosave.ts`).
+- Leaving its page waits for what is being written, and asks only where something is in no record.
 - It holds how it is made: the map's state, marks, sets shown apart and places found among it, each panel's surface, an open one's with
   what its queries were last asked with, the layout, how the user's hand left the panels (put, folded, shown, a launcher's open), and the
   conversation. Never the credential. It is not held to what a saved surface is (fixed dates, ids and places stay) nor to an app's limits.
@@ -96,11 +99,11 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 - A conversation saved is shown before its map, from the record alone, and is only read until all of the workspace is put back: nothing pressed or
   asked meanwhile is done, then or later. The conversation goes on in it, drawn once and staying where it is read (`takeBack`).
 - Its divider, and what an opening could not put back, are said once, made anew each opening and never saved.
-- What it is opened with is never unsaved, nor is the view, a dock folded, a tab shown or a panel asked again, each kept with it as it is saved.
+- What it is opened with is never a change, nor is the layout fitted to its room, the view, a dock folded, a tab shown or a panel asked again, each kept with it as it is saved.
 - It is stored apart from the apps, read back only through `parseWorkspaceRecord`, which refuses anything missing, malformed or
   unknown, and listed and opened only for the portal and username it was saved under. That name comes with the token and is kept
-  with the credential (`tests/pkce-session.test.ts`). One saved or deleted in another tab since is never overwritten or
-  made again unasked.
+  with the credential (`tests/pkce-session.test.ts`). One saved or deleted in another tab since is never
+  overwritten or made again: saving stops, said on the page, which goes on, until its user opens the latest, or keeps what is here as a record of its own. One only renamed there keeps that name.
 - It opens with no model, its queries asked again by the surface kernel alone. A place keeps its id, name and point as found, and is never
   looked up again (`map/src/saved-state.ts`).
 - A panel or filter that cannot be put back is said to the user and each turn with why, and kept as it was when saved again until it is
@@ -113,7 +116,7 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 
 - Its open panels alone, each through the persistence gate (`captureSavedSurface`), saved through `parseDefinition` as a new app each
   time, with no builder. Never a result, the conversation, the credential, or what a user set for an input. Nothing of the workspace
-  changes, nor whether it is saved.
+  changes. Its title is a start only where its user named it, as it is else the conversation's first question.
 - The gate lets one thing through for an author, never for a model: a fixed date, in a panel they kept it in, for the days they were
   shown (`SaveOptions.days`). A panel refused for anything else is changed or left out, by them; nothing is saved while one waits.
 - One rule for a fixed day, compared by the Host by layer, field and day however it is written (`daysHeld`): one the surface being changed holds,

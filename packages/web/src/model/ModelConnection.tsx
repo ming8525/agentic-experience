@@ -16,7 +16,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CALLBACK_PATH, MODEL_PROFILES } from "./connection-config.js";
 import { authErrorMessage, createPKCESession } from "../auth/pkce-session.js";
-import { mayLeave } from "../navigation.js";
+import { leave } from "../navigation.js";
 import { BrandMark } from "./BrandMark.js";
 
 export function useModelConnection(onChange: (notice: string) => void) {
@@ -32,7 +32,7 @@ export type ModelConnection = ReturnType<typeof useModelConnection>;
 
 /**
  * The account signed in, at the masthead's end: its initial, which opens who it is, on which portal, and Sign out. In a
- * menu, so that Sign out is not beside a page's Save. It leaves the page shown, so a page that would lose something asks first.
+ * menu, so that Sign out is not beside what a page does. It leaves the page shown, so a page that would lose something asks first.
  */
 export function ConnectionBadge({ connection }: { readonly connection: ModelConnection }) {
   const menu = useId();
@@ -44,7 +44,7 @@ export function ConnectionBadge({ connection }: { readonly connection: ModelConn
       <div id={menu} popover="auto" className="account-menu">
         <strong>{name}</strong>
         {connection.portal && <span className="subtle">{new URL(connection.portal).host}</span>}
-        <button type="button" className="secondary-button" popoverTarget={menu} popoverTargetAction="hide" onClick={() => { if (mayLeave()) connection.disconnect(); }}>Sign out</button>
+        <button type="button" className="secondary-button" popoverTarget={menu} popoverTargetAction="hide" onClick={() => leave(() => connection.disconnect())}>Sign out</button>
       </div>
     </span>
   );

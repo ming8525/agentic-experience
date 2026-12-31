@@ -450,10 +450,11 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .workspace-save > button, .workspace-save-as > button { flex: none; min-height: 32px; padding: 0 14px; }
 :is(.workspace-save, .workspace-save-as) > .secondary-button:disabled { border-color: var(--line); color: var(--muted); }
 .workspace-save > [role] { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-save > .dialogue-error { margin: 0; padding: 6px 10px; }
 .workspace-save > .subtle, .workspace-save-as > .subtle { color: var(--muted); }
 .workspace-save-as { flex: none; }
 .workspace-save-as > [role] { white-space: nowrap; }
-/* With no room for the words, Save's color says there is something to save; only a failure is written. */
+/* With no room for the words, only what is not saved is written. */
 @media (max-width: 720px) {
   .map-app-head { gap: 10px; padding: 0 12px; }
   .workspace-save > .subtle { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
