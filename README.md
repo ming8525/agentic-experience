@@ -26,11 +26,11 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   be put back is said, to try again or remove.
   The header says whether it is saved; what fails can be tried again. Changed or deleted in another tab, it is saved no more here until you
   open the latest, or keep what you have as another. Leaving asks first only where something could not be saved, or an answer is on its way.
-- **Save as app**, there while a panel is open in a chat, makes a new app of its open panels, where they sit, with no builder. A panel of what
+- **Share as app**, there while a panel is open in a chat, makes a new app of its open panels, where they sit, with no builder. A panel of what
   holds only here (a place looked up, features by id) is fixed by the model, or left out; one with a fixed date is kept once you say so. Each
   condition stays fixed, is given to the app's users to choose, or is removed; you see the changed panel before it is used, and can undo it. A map filter is
   written into the panels asked inside it, or left out, as you choose. A title, unless you named the chat, what each panel answers, what the app is for and its starter
-  questions are written for you to change. **Open app** opens it in a tab of its own, signed in; the chat stays as it was.
+  questions (up to five) are written for you to change. Closed, the dialog keeps what you did until you leave the page. **Copy link** copies its address, which for now opens only in this browser; **Open app** opens it in a tab of its own, signed in; the chat stays as it was.
 - **The builder** (`/build[?app=id]`, reached only by its address for now): pick one of your web maps on the signed-in portal from the
   header's map chip (or paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
   click **Explore app ideas** for two clickable directions, each with the surfaces it would open
@@ -55,7 +55,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   never a URL). Services on any other server load anonymously. A subtype group's sublayers are layers, each its subtype.
 - **An app's page** starts on its panels, for someone who never saw the chat it came from: the chat is folded to a row with **Ask about this
   map** and the starters, one click to ask, and what fails meanwhile is said there. With no panel it starts on the chat.
-- **The app**'s chat opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
+- **The app**'s chat opens with the map's layers and its starters (one to five; the builder's Save refuses none), drawn by the Host with no model
   call; a new chat, with up to three questions made from the map's layers and fields. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
   and `findPlace` where the portal has a geocoder. A query can

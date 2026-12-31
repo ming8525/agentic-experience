@@ -18,7 +18,7 @@
 
 import type { ComponentApi, ComposedCatalog } from "@agentic-workspace/a2ui/catalog.js";
 import { createSendUi, type AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
-import { checkStarters, MAX_OPEN_SURFACES, tooManyOpen, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
+import { checkStarters, MAX_OPEN_SURFACES, MAX_WRITTEN_STARTERS, tooManyOpen, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import type { ValuesRead } from "@agentic-workspace/map/session.js";
 import { checkPanelAt, describeLayout, placeOf, sharedPaneAt, surfaceAdded, withPanel } from "@agentic-workspace/definition/layout.js";
 
@@ -158,7 +158,7 @@ export function checkPlan(args: unknown, id: string, mapId: string, reads: reado
   if (extra.length > 0) problems.push(`the plan has ${extra.map((name) => `"${name}"`).join(", ")}: give intent, starters, surfaces and say.`);
   const intentProblem = lengthProblem(intent, MAX_PLAN_INTENT, "intent", "what the app is for and for whom");
   if (intentProblem) problems.push(intentProblem);
-  const questions = attempt(problems, () => checkStarters(starters ?? [])) ?? [];
+  const questions = attempt(problems, () => checkStarters(starters ?? [], MAX_WRITTEN_STARTERS)) ?? [];
   if (!Array.isArray(surfaces) || surfaces.length === 0) {
     problems.push("surfaces must list the surfaces the app opens with, at least one.");
     throw planProblems(problems, reads, false);

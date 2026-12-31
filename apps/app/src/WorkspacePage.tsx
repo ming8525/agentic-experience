@@ -6,7 +6,7 @@
  * its address then its own; the page stays as it is. The masthead says whether what is here is saved. Where another tab
  * saved or deleted it since, that is said over the map, with what may become of what is here. Leaving waits for what is
  * being written, and asks only where something is in no record. Its open panels may be saved as an app
- * (`SaveAsApp.tsx`), which changes nothing of it.
+ * (`ShareAsApp.tsx`), which changes nothing of it.
  */
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -19,7 +19,7 @@ import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
 import type { ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { navigate, useLeaveGuard, type LeaveGuard } from "@agentic-workspace/web/navigation.js";
 import { NewWorkspace } from "./NewWorkspace.js";
-import { SaveAsApp } from "./SaveAsApp.js";
+import { ShareAsApp } from "./ShareAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
 import { workspaces as store } from "./workspaces.js";
 
@@ -140,7 +140,7 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
         const name = saved && namedByHand(saved.title, workspace) ? saved.title : undefined;
         return <span className="workspace-save">
           <Keeping keeping={keeping} onRetry={autosave.retry} />
-          <SaveAsApp title={name ?? title} named={name !== undefined} definition={definition} status={status} workspace={workspace} apps={apps} />
+          <ShareAsApp title={name ?? title} named={name !== undefined} definition={definition} status={status} workspace={workspace} apps={apps} />
         </span>;
       }}
     />

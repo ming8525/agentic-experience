@@ -1291,6 +1291,39 @@ test("an app's title is its author's, a box they emptied too, else the chat's na
   }
 });
 
+test("a draft goes on where its panels are as they were, laid out and named as the workspace is now; where one changed, another takes over what its author wrote of the app and nothing set of a panel, and says so", async () => {
+  const one = room([query({ description: "Cases" }), place("cases", "Cases", "r1"), query({ description: "Others" }), place("others", "Others", "r2")]);
+  await one.runner.ask("one");
+  writeTexts = async () => ({ purposes: new Map(), title: "Written", intent: "Written.", starters: ["a?", "b?", "c?"] });
+  try {
+    const first = one.saved.draftApp(APP);
+    // Begun before those written come, the author's own stay first.
+    first.addStarter();
+    first.setStarter(0, "Mine?");
+    assert.deepEqual(first.getState().waiting, { title: true, intent: true, starters: true });
+    await drafted();
+    assert.deepEqual([first.getState().starters, first.getState().waiting], [["Mine?", "a?", "b?"], { title: false, intent: false, starters: false }]);
+    first.removeStarter(1);
+    first.setPurpose("cases", "Mine.");
+    assert.equal(one.saved.draftApp({ ...APP, title: "Named", named: true }, first), first);
+    assert.deepEqual([first.getState().title, first.getState().panels[0]!.purpose, first.getState().renewed], ["Named", "Mine.", false]);
+    first.setIntent("My own.");
+    await one.runner.ask("two");
+    const next = one.saved.draftApp(APP, first);
+    assert.notEqual(next, first);
+    await drafted();
+    const { title, intent, starters, renewed, touched, panels } = next.getState();
+    assert.deepEqual([title, intent, starters, renewed, touched], ["Written", "My own.", ["Mine?", "b?"], true, true]);
+    assert.deepEqual(panels.map(({ key, purpose }) => [key, purpose]), [["cases", "Cases"], ["others", "Others"]]);
+    for (let n = 0; n < 9; n += 1) next.addStarter();
+    assert.equal(next.getState().starters.length, 5);
+    assert.deepEqual(next.definition().starters, ["Mine?", "b?"], "a blank one is not saved");
+    for (const draft of [first, next]) draft.dispose();
+  } finally {
+    writeTexts = NO_TEXTS;
+  }
+});
+
 /** The surface agent's call for a changed panel. */
 const changed = (key: string, title: string, data: readonly object[], ui: string, more: object = {}): ScriptStep => ({
   calls: "send_ui", args: { say: "Changed.", key, title, purpose: `${title}.`, data: data.map((each) => ({ query: { layer: "crimes", outFields: ["Primary_Ty"], select: "none", zoom: false, ...each } })), ui, ...more },

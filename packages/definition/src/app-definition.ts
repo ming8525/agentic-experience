@@ -205,9 +205,10 @@ export interface StoredApp {
 export const STORED_APP_VERSION = 1;
 export const MAX_INTENT_CHARACTERS = 2000;
 export const MAX_TITLE_CHARACTERS = 120;
-/** An app opens with one to three starters: one, so its chat never opens with nothing to click; three, so they stay a way in. */
+/** An app opens with one to five starters: one, so its chat never opens with nothing to click; five, so they stay a way in. A model writes three at most, its author adds the rest. */
 export const MIN_STARTERS = 1;
-export const MAX_STARTERS = 3;
+export const MAX_STARTERS = 5;
+export const MAX_WRITTEN_STARTERS = 3;
 export const MAX_STARTER_CHARACTERS = 160;
 export const DEFAULT_INTENT = "Answer questions about this map's data, and show the answers on the map.";
 
@@ -245,7 +246,7 @@ export function parseDefinition(value: unknown): MapAppDefinition {
   const guidance = checkGuidance(value["guidance"]);
   const title = value["title"] === undefined ? "" : checkTitle(value["title"]);
   const catalogs = value["catalogs"] === undefined ? [] : checkCatalogs(value["catalogs"]);
-  // None named is a map tried by address, or an app saved before every app had one; a list given holds one to three.
+  // None named is a map tried by address, or an app saved before every app had one; a list given holds one to five.
   const starters = value["starters"] === undefined ? [] : checkStarters(value["starters"]);
   // Saved before surfaces, and not read: dropping them would be a guess.
   if (value["widgets"] !== undefined) {
@@ -456,10 +457,10 @@ export function checkArrangement(value: unknown, panels: readonly string[], of: 
 }
 
 /** Starters as they will be saved: trimmed, non-empty, each once, within the limits. */
-export function checkStarters(value: unknown): string[] {
+export function checkStarters(value: unknown, most = MAX_STARTERS): string[] {
   if (!Array.isArray(value)) throw new AppDefinitionError("starters must be a list of questions.");
-  if (value.length < MIN_STARTERS || value.length > MAX_STARTERS) {
-    throw new AppDefinitionError(`starters has ${value.length} questions; an app opens with ${MIN_STARTERS} to ${MAX_STARTERS}.`);
+  if (value.length < MIN_STARTERS || value.length > most) {
+    throw new AppDefinitionError(`starters has ${value.length} questions; an app opens with ${MIN_STARTERS} to ${most}.`);
   }
   const starters = value.map((starter, index) => {
     if (typeof starter !== "string" || !starter.trim()) throw new AppDefinitionError(`starters[${index}] is not a question.`);

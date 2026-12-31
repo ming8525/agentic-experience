@@ -1493,7 +1493,7 @@ test("a workspace is saved as its first question is answered, under an address o
   // On a narrow page the title gives way, and what is done stays whole beside the account.
   const wide = page.viewportSize()!;
   await page.setViewportSize({ width: 600, height: wide.height });
-  const [saveAs, account] = [(await page.getByRole("button", { name: "Save as app" }).boundingBox())!, (await page.getByRole("button", { name: "Account: stub_user" }).boundingBox())!];
+  const [saveAs, account] = [(await page.getByRole("button", { name: "Share as app" }).boundingBox())!, (await page.getByRole("button", { name: "Account: stub_user" }).boundingBox())!];
   const chip = (await page.locator(".map-chip").boundingBox())!;
   expect(saveAs.x + saveAs.width).toBeLessThan(account.x);
   expect(chip.x + chip.width).toBeLessThan(saveAs.x);
@@ -1686,7 +1686,7 @@ test("a workspace opened again shows its conversation before its map, to read al
   await expect(page.getByTestId("chat-pending")).toHaveCount(0);
   await expect(placed).toBeDisabled();
   for (const quote of await quotes.all()) await expect(quote).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Save as app" }), "not while it opens").toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Share as app" }), "not while it opens").toHaveCount(0);
   await expect(said).toHaveText("");
   await expect(locate).toHaveAttribute("inert");
   await expect(more).toHaveAttribute("inert");
@@ -1766,7 +1766,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await expect(divider).toHaveCount(1);
   await expect(composer).toBeDisabled();
   await expect(said).toHaveText("");
-  await expect(page.getByRole("button", { name: "Save as app" }), "not while it opens").toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Share as app" }), "not while it opens").toHaveCount(0);
   await chart.evaluate((element) => { (window as unknown as { chart: Element }).chart = element; });
   map.does("goes");
   await failed.getByRole("button", { name: "Retry" }).click();
@@ -2246,7 +2246,7 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
     // What the filter keeps, and what every feature is.
     statistics: (params) => (params.get("where") === "Year = 2015" ? [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }] : [{ Primary_Ty: "ROBBERY", count: 77 }]),
   });
-  const saveAs = page.getByRole("button", { name: "Save as app" });
+  const saveAs = page.getByRole("button", { name: "Share as app" });
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
   await expect(saveAs, "no panel is open").toHaveCount(0);
   const types = (of: Page) => of.locator('.workspace-panel[data-panel="types"]');
@@ -2265,7 +2265,7 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   const [address, workspace] = [page.url(), JSON.stringify(await recordsOf(page))];
 
   await saveAs.click();
-  const dialog = page.getByRole("dialog", { name: "Save as app" });
+  const dialog = page.getByRole("dialog", { name: "Share as app" });
   await expect(dialog.getByRole("textbox", { name: "Title" }), "written, never a question of the conversation").toHaveValue("Reported cases");
   const card = (name: string) => dialog.getByRole("region", { name });
   const purpose = (name: string) => card(name).getByRole("textbox", { name: "What it answers" });
@@ -2278,9 +2278,9 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   await purpose("All cases").fill("Lists all the cases there are.");
   const texts = stubs.modelRequests.at(-1)!;
   for (const absent of ["HY290547", "BATTERY", "Count the 2015", STUB_TOKEN]) expect(JSON.stringify(texts.body), "how they are made, never what they show").not.toContain(absent);
-  await dialog.getByRole("button", { name: "Save app" }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.locator(".workspace-save-as")).toContainText("Saved as app.");
+  await dialog.getByRole("button", { name: "Share app" }).click();
+  const ready = page.getByRole("dialog", { name: "“Reported cases” is ready" });
+  await expect(ready.getByRole("link", { name: "Open app" }), "made: it can be gone to at once").toBeFocused();
   expect([page.url(), JSON.stringify(await recordsOf(page))], "the workspace is as it was").toEqual([address, workspace]);
   const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(kept).toContain("Lists all the cases there are.");
@@ -2303,8 +2303,9 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   expect(stubs.modelRequests, "opening asks no model").toHaveLength(models);
   await expect(page.locator(".chat-user"), "the workspace is as it was, unasked").toHaveCount(2);
   expect(dialogs).toEqual([]);
+  await expect(ready, "gone to, it is done with").toHaveCount(0);
 
-  // Offered only while a panel is open; what was made of them stays said. The card counts those open.
+  // Offered only while a panel is open. The card counts those open.
   const home = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" });
   const recent = page.getByRole("region", { name: "Recent chats" }).locator(".map-card");
   const close = (title: string) => page.locator(".dv-tab", { hasText: title }).getByRole("button", { name: "Close tab" }).click();
@@ -2496,7 +2497,7 @@ test("a panel's ask button opens a chat folded beside it, in a chat and in the b
   expect(stubs.modelRequests).toHaveLength(4);
 });
 
-test("a panel that cannot be saved is fixed for the app, and another's condition given to its users, each shown before it is used; closing with either asks first; the workspace's own panels stay; the app opens on the same numbers, and another value picked there shows its own, with no model", async ({ page }) => {
+test("a panel that cannot be saved is fixed for the app, and another's condition given to its users, each shown before it is used; closed and opened again, all of it is as it was left; the workspace's own panels stay; the app opens on the same numbers, and another value picked there shows its own, with no model", async ({ page }) => {
   const counts = { layer: LAYER_ID, description: "Cases per type", outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }], groupByFieldsForStatistics: ["Primary_Ty"] };
   const cases = { layer: LAYER_ID, outFields: ["Case_Numbe"], zoom: false, select: "none" };
   const typesUi = (id: string, more = "") => `row = Row([Text($Primary_Ty), Text($count)])\nlist = List(_template($/results/${id}/rows, row))\n${more ? `year = ${more}\nroot = Column([year, list])` : "root = Column([list])"}`;
@@ -2525,24 +2526,23 @@ test("a panel that cannot be saved is fixed for the app, and another's condition
   await expect(page.locator('.workspace-panel[data-panel="cases"]')).toBeVisible();
   const shown = await page.locator(".workspace-panel").allInnerTexts();
   const said: string[] = [];
-  let agree = false;
-  page.on("dialog", (each) => { said.push(each.message()); void (agree ? each.accept() : each.dismiss()); });
+  page.on("dialog", (each) => { said.push(each.message()); void each.dismiss(); });
 
-  await page.getByRole("button", { name: "Save as app" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save as app" });
+  await page.getByRole("button", { name: "Share as app" }).click();
+  const dialog = page.getByRole("dialog", { name: "Share as app" });
   const card = (name: string) => dialog.getByRole("region", { name });
   await expect(card("Those cases")).toContainText("Cannot be saved");
-  await expect(dialog.getByText(/^What the app is for, .* were written from how the panels are made/)).toBeVisible();
+  await expect(dialog.getByText("We drafted the text below. Edit anything you like.")).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: "Title" }), "none was written: the map's").toHaveValue("ChicagoCr");
   await card("Those cases").getByRole("button", { name: "Fix" }).click();
   await expect(card("Those cases").getByRole("figure").getByText("HY290547")).toBeVisible();
   await expect(card("Those cases").getByRole("list", { name: "What changed" })).toContainText("Title: “Those cases” is now “Recent cases”.");
-  await expect(dialog.getByRole("button", { name: "Save app" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Share app" })).toBeDisabled();
   await card("Those cases").getByRole("button", { name: "Use this" }).click();
   await expect(card("Recent cases")).toContainText("Ready");
 
   await card("Cases in 2015").getByRole("combobox", { name: "“ChicagoCr”: Year is 2015" }).selectOption("Let users choose");
-  await expect(dialog.getByRole("button", { name: "Save app" }), "chosen, and not made").toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Share app" }), "chosen, and not made").toBeDisabled();
   await card("Cases in 2015").getByRole("button", { name: "Change the panel" }).click();
   const preview = card("Cases in 2015").getByRole("figure");
   await expect(preview.getByText("31")).toBeVisible();
@@ -2552,12 +2552,20 @@ test("a panel that cannot be saved is fixed for the app, and another's condition
   await year(preview).press("Enter");
   await expect(preview.getByText("47")).toBeVisible();
   await expect(dialog).toBeVisible();
-  for (const leave of [() => page.keyboard.press("Escape"), () => page.keyboard.press("Escape"), () => dialog.getByRole("button", { name: "Cancel", exact: true }).click()]) await leave();
-  expect(said).toEqual(Array(3).fill("Close without saving the app? What you changed here will be lost."));
-  await expect(dialog).toBeVisible();
+  for (const leave of [() => page.keyboard.press("Escape"), () => dialog.getByRole("button", { name: "Close", exact: true }).click()]) {
+    await leave();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Share as app" }).click();
+    await expect(preview.getByText("47"), "the preview too").toBeVisible();
+    await expect(card("Recent cases")).toContainText("Ready");
+  }
+  // Starting over asks first, as it alone loses anything.
+  await dialog.getByRole("button", { name: "Start over" }).click();
+  expect(said).toEqual(["Start over? What you changed here will be lost."]);
+  await expect(preview.getByText("47")).toBeVisible();
   await card("Cases in 2015").getByRole("button", { name: "Use this" }).click();
-  await dialog.getByRole("button", { name: "Save app" }).click();
-  await expect(dialog).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Share app" }).click();
+  await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
   expect(await page.locator(".workspace-panel").allInnerTexts(), "the workspace's own panels").toEqual(shown);
 
   const models = stubs.modelRequests.length;
@@ -2570,6 +2578,88 @@ test("a panel that cannot be saved is fixed for the app, and another's condition
   await year(types(app)).press("Enter");
   await expect(types(app).getByText("47")).toBeVisible();
   expect(stubs.modelRequests, "opening it and setting a year ask no model").toHaveLength(models);
+});
+
+test("while an app's words are written each box says so and may be written in; its questions are added and removed; closed, it goes on, and opened again on other panels keeps what was written of the app and says so; started over, nothing is left; made, it is said where it was asked for", async ({ page }) => {
+  const place = (key: string, title: string, result: string) => ({ call: "send_ui", args: { ui: `row = Text($Case_Numbe)\nroot = List(_template($/results/${result}/rows, row))`, say: `${title}.`, place: { key, title, at: { side: "left", of: "map", share: 30 } } } });
+  const cases = { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", outFields: ["Case_Numbe"], zoom: false, select: "none" } };
+  const texts = (title: string) => ({ call: "writeAppTexts", args: { panels: [{ key: "cases", purpose: "Lists the cases." }], title, intent: "Help its users find cases.", starters: ["Which are new?", "Where are they?"] } });
+  await openMap(page, { model: [cases, place("cases", "Cases", "r1"), texts("Reported cases"), cases, place("more", "More cases", "r2"), texts("Second"), texts("Third")] });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/responses", async (route) => {
+    if ((route.request().postData() ?? "").includes("writeAppTexts")) await held;
+    await route.fallback();
+  });
+  await ask(page, "List the cases.");
+  await expect(page.locator('.workspace-panel[data-panel="cases"]')).toContainText("HY290547");
+  const share = page.getByRole("button", { name: "Share as app" });
+  const dialog = page.getByRole("dialog", { name: "Share as app" });
+  const box = (name: string) => dialog.getByRole("textbox", { name, exact: true });
+  const questions = dialog.getByRole("textbox", { name: /^Starter question/ });
+  const values = () => questions.evaluateAll((all) => all.map((each) => (each as HTMLInputElement).value));
+
+  await share.click();
+  await expect(dialog.getByText("Drafting the text for you…")).toBeVisible();
+  for (const name of ["Title", "What the app is for", "What it answers"]) await expect(box(name), `${name}: nothing stands in it as if written`).toHaveAttribute("aria-busy", "true");
+  await page.screenshot({ path: test.info().outputPath("writing.png") });
+  await box("Title").fill("Mine");
+  await dialog.getByRole("button", { name: "Add question" }).click();
+  await expect(questions).toBeFocused();
+  await questions.fill("My own?");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  release();
+  await share.click();
+  await expect(box("What the app is for"), "written while it was closed").toHaveValue("Help its users find cases.");
+  await expect(box("Title")).toHaveValue("Mine");
+  expect(await values()).toEqual(["My own?", "Which are new?", "Where are they?"]);
+  await dialog.getByRole("button", { name: "Remove starter question 2" }).click();
+  await expect(dialog.getByRole("button", { name: "Add question" })).toBeFocused();
+  for (let n = 3; n <= 5; n += 1) await dialog.getByRole("button", { name: "Add question" }).click();
+  await expect(questions).toHaveCount(5);
+  await expect(dialog.getByRole("button", { name: "Add question" }), "five at most").toHaveCount(0);
+  await questions.nth(2).fill("A third?");
+  await dialog.getByRole("button", { name: "Leave out" }).click();
+  await expect(dialog.getByRole("region", { name: "Cases" })).toContainText("Left out");
+  await page.screenshot({ path: test.info().outputPath("edited.png") });
+  await page.keyboard.press("Escape");
+
+  // Another panel: what was set of the panels goes, what was written of the app stays.
+  await ask(page, "Again, in another panel.");
+  await expect(page.locator('.workspace-panel[data-panel="more"]')).toContainText("HY290547");
+  await share.click();
+  await expect(dialog.getByText(/^Your panels changed, so their settings here start again/)).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "More cases" })).toContainText("Ready");
+  await expect(dialog.getByRole("region", { name: "Cases", exact: true })).toContainText("Ready");
+  await expect(box("Title")).toHaveValue("Mine");
+  await expect(dialog.getByText("We drafted the text below.")).toBeVisible();
+  expect(await values()).toEqual(["My own?", "Where are they?", "A third?", "", ""]);
+  page.once("dialog", (each) => void each.accept());
+  await dialog.getByRole("button", { name: "Start over" }).click();
+  await expect(box("Title")).toHaveValue("Third");
+  expect(await values()).toEqual(["Which are new?", "Where are they?"]);
+  await expect(dialog.getByRole("button", { name: "Start over" }), "nothing to lose").toHaveCount(0);
+  await dialog.getByRole("button", { name: "Remove starter question 1" }).click();
+  await dialog.getByRole("button", { name: "Share app" }).click();
+  const ready = page.getByRole("dialog", { name: "“Third” is ready" });
+  await expect(ready.getByText(/find it any time under Apps/)).toBeVisible();
+  // Copied, it is the app's own address, with nothing of the sign-in; refused by the browser, it is there to copy by hand.
+  const href = await ready.getByRole("link", { name: "Open app" }).evaluate((link) => (link as HTMLAnchorElement).href);
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error("refused")); });
+  await ready.getByRole("button", { name: "Copy link" }).click();
+  await expect(ready.getByRole("textbox", { name: /could not be copied/ })).toHaveValue(href);
+  await page.evaluate(() => { navigator.clipboard.writeText = (text) => { document.body.dataset["copied"] = text; return Promise.resolve(); }; });
+  await ready.getByRole("button", { name: "Copy link" }).click();
+  await expect(ready.getByRole("button", { name: "Link copied" })).toBeVisible();
+  await expect(ready.getByRole("textbox")).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.dataset["copied"])).toBe(href);
+  expect(new URL(href).search).toMatch(/^\?app=\w+$/);
+  await page.screenshot({ path: test.info().outputPath("ready.png") });
+  await ready.getByRole("button", { name: "Done" }).click();
+  await expect(ready).toHaveCount(0);
+  await share.click();
+  await expect(dialog.getByText("We drafted the text below."), "another app, begun anew").toHaveCount(0);
 });
 
 test("a surface the author asks the builder for is made by the app's assistant from the builder's instructions, shown in Design and written with an Undo, ending the builder's turn; another joins it there, which asks nothing again; one whose value has another reading is held on its row, Save waiting, until the author chooses; saved, the app opens with them made again from the service before any model call", async ({ page }) => {

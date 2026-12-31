@@ -139,13 +139,19 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
   failed, discarded or undone, the panel is as it was, its purpose what it was before the change was first asked for and the change's title gone. Words still saying what is no longer fixed are told the model once, then the author, never refused. A comparison the
   model wrote that has other readings asks the author before it is used; one the panel already had does not.
 - While a panel is being changed, and once it is, its conditions and filter choice stay, whatever other panels do. What comes back after it was
-  cancelled, left out or closed is let go. Closing the dialog with anything changed asks first.
+  cancelled, left out or started over is let go.
+- Closed, a draft is kept while its page is open and goes on: opened again on the same panels, asked the same way, it is as it was left. On
+  others, what its author wrote of the app is kept, what they set of the panels is not, and that is said. Only starting over asks first.
+- While its texts are written each box waiting for one says so and is empty, never holding what stands in for it; made, the app is said and
+  opened from the dialog itself.
+- To its user this is **Share as app**; the code and these docs say saved as an app.
 - An app keeps no layer filter. A panel's results are saved with the filter each ran inside, not the map's now, written into its
   queries only where a query says it exactly (`insideWritten`), and checked with it by the gate; else without it, once the author
   confirms. Asked again with it (`showsTheSame`), what differs is said, never refused. Where a panel to be saved sets that layer's filter, it is
   without it unless the author says otherwise, judged again as panels are left out, put back or changed; what the author chose stays.
 - Its texts (the title, each purpose, the intent, the starters) are one model request, given how the panels are made and what the fields they
-  name mean, never what they show. It never replaces what the author wrote, and saving waits for none of it.
+  name mean, never what they show. It never replaces what the author wrote, and saving waits for none of it. A model writes three starters at
+  most (`MAX_WRITTEN_STARTERS`), an author has up to five (`MAX_STARTERS`), or none.
 
 ### An app's own page
 

@@ -241,7 +241,7 @@ wording, a per-app switch to hide the chat, and how many rounds a fix loop runs.
 ## Workspace first (agreed 2026-12-30)
 
 The product's main line is a workspace, called a chat in the UI (12-31): choose a map, talk, place surfaces; it saves itself. Done: New chat, `/chat`, the
-apps list at `/apps`, saving (the workspace and its conversation) and `/chats`. `/build` keeps its function, code and tests, and may be an entry of its own later. Save as
+apps list at `/apps`, saving (the workspace and its conversation) and `/chats`. `/build` keeps its function, code and tests, and may be an entry of its own later. Share as
 app: the open panels as a new app, one that cannot be saved fixed, a condition given to its users or removed.
 
 - Changing a panel for the app, left out so far: "in the last 30 days" made an input (it stays fixed or is removed), a number more than or

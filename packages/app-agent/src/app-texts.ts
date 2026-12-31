@@ -11,7 +11,7 @@ import { z } from "@agentic-workspace/a2ui/catalog.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import { modelFor, turnModel } from "@agentic-workspace/core/model/turn-agent.js";
 import {
-  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_SURFACE_PURPOSE, MAX_TITLE_CHARACTERS, type Surface,
+  MAX_INTENT_CHARACTERS, MAX_STARTER_CHARACTERS, MAX_WRITTEN_STARTERS, MAX_SURFACE_PURPOSE, MAX_TITLE_CHARACTERS, type Surface,
 } from "@agentic-workspace/definition/app-definition.js";
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import { describeLayer } from "@agentic-workspace/map/schema-index.js";
@@ -26,7 +26,7 @@ export const APP_TEXTS_PROMPT = [
   "The app opens with no filter on its map: never speak of the map's filter, an active or current one, or of a panel keeping to it or not, even where a title or a query's description does. Every condition is a panel's own.",
   "title: what the app is called to someone who never saw it made: its subject alone, in a few words, as the name of a page. Name what the panels are about, never a condition they fix (a period, a type or value, an area), a filter, a number or a finding: its author may change any of those, and the title must still hold.",
   "intent: two to four sentences to the app's assistant, saying what the app is for, which questions its users come with and what of the map's data answers them. Give it no findings and no rules about formatting.",
-  `starters: one to ${MAX_STARTERS} short questions a user of the app would ask first, which the map's data named here can answer, each different from the others and going further than reading a panel aloud.`,
+  `starters: one to ${MAX_WRITTEN_STARTERS} short questions a user of the app would ask first, which the map's data named here can answer, each different from the others and going further than reading a panel aloud.`,
   "Write everything in the language of the panels' titles, using what the fields mean rather than their technical names.",
 ].join("\n");
 
@@ -90,6 +90,6 @@ export async function writeAppTexts(
     })),
     ...(title ? { title } : {}),
     ...(intent ? { intent } : {}),
-    starters: [...new Set(texts.data.starters.flatMap((text) => within(text, MAX_STARTER_CHARACTERS) ?? []))].slice(0, MAX_STARTERS),
+    starters: [...new Set(texts.data.starters.flatMap((text) => within(text, MAX_STARTER_CHARACTERS) ?? []))].slice(0, MAX_WRITTEN_STARTERS),
   };
 }

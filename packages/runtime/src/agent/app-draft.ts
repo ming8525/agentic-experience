@@ -32,7 +32,7 @@ import type { SurfaceMade } from "@agentic-workspace/app-agent/surface-maker.js"
 import { boundResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { captureSavedSurface, filtersSet, insideWritten, numbersIn, showsTheSame, surfaceAsHeld, withoutFilters, type DrawnSurface, type HeldSurface, type Problem } from "@agentic-workspace/app-agent/surface-kernel.js";
 import {
-  DEFAULT_INTENT, MAX_OPEN_SURFACES, MAX_STARTERS, MAX_PANEL_TITLE, MAX_TITLE_CHARACTERS, parseDefinition, type LayoutNode, type MapAppDefinition, type SavedSurface, type SurfaceIcon,
+  DEFAULT_INTENT, MAX_OPEN_SURFACES, MAX_STARTERS, MAX_WRITTEN_STARTERS, MAX_PANEL_TITLE, MAX_TITLE_CHARACTERS, parseDefinition, type LayoutNode, type MapAppDefinition, type SavedSurface, type SurfaceIcon,
 } from "@agentic-workspace/definition/app-definition.js";
 import { surfacesKept } from "@agentic-workspace/definition/layout.js";
 import { fixedLine, insideWords, questionWords, readingOptions } from "@agentic-workspace/map/conditions.js";
@@ -133,6 +133,8 @@ export interface DraftPanel {
     readonly locked?: true;
   };
   readonly purpose: string;
+  /** Its purpose is still being written, `purpose` standing in until then. */
+  readonly waiting?: true;
   /** Why its purpose cannot be saved as it is written. */
   readonly purposeProblem?: string;
   /** What will be otherwise in the app than here. */
@@ -144,14 +146,36 @@ export interface DraftState {
   /** Whose the title is: its author's, here or as the chat's name; written; or the map's, until or for want of one written. */
   readonly titled: "author" | "written" | "map";
   readonly intent: string;
-  /** Always `MAX_STARTERS`, a blank one not saved. */
+  /** `MAX_STARTERS` at most, a blank one not saved. */
   readonly starters: readonly string[];
+  /** Which of these is still being written, what stands in for it given until then. */
+  readonly waiting: { readonly title: boolean; readonly intent: boolean; readonly starters: boolean };
   readonly panels: readonly DraftPanel[];
   readonly texts: "writing" | "written" | "failed";
-  /** Its author changed something here, which closing it loses. */
+  /** Its author changed something here, which letting it go loses. */
   readonly touched: boolean;
+  /** Begun again as the panels changed: what its author wrote of the app was taken over, what they set of the panels was not. */
+  readonly renewed: boolean;
   /** Why it cannot be saved as it is. */
   readonly blocked?: string;
+}
+
+/** What a draft's author wrote of the app itself, which holds whatever its panels are. */
+export interface AuthorWords {
+  readonly title?: string;
+  readonly intent?: string;
+  readonly starters?: readonly string[];
+  /** Something was set of a panel, which is not taken over. */
+  readonly panelsSet: boolean;
+}
+
+/** What a draft is of: the panels as they are open now, where they sit, on the session that holds their results. */
+export interface DraftOf {
+  readonly session: MapSession;
+  readonly panels: readonly PanelToSave[];
+  readonly layout?: LayoutNode;
+  /** What of the app is the workspace's: its map and catalogs, and its title, `named` by its user or else the map's. */
+  readonly app: Pick<MapAppDefinition, "map" | "catalogs"> & { readonly title: string; readonly named: boolean };
 }
 
 export interface AppDraft {
@@ -160,6 +184,9 @@ export interface AppDraft {
   setTitle(title: string): void;
   setIntent(intent: string): void;
   setStarter(index: number, text: string): void;
+  /** Adds a blank one, up to `MAX_STARTERS`. */
+  addStarter(): void;
+  removeStarter(index: number): void;
   setPurpose(key: string, purpose: string): void;
   setFilter(key: string, choice: FilterChoice): void;
   keepDates(key: string, keep: boolean): void;
@@ -176,6 +203,9 @@ export interface AppDraft {
   dropChange(key: string): void;
   /** The changed panel's title, its author's from then on. */
   setPanelTitle(key: string, title: string): void;
+  words(): AuthorWords;
+  /** Goes on with it, laid out and named as the workspace is now; false, and nothing done, where its panels are not what they were. */
+  resume(now: DraftOf): boolean;
   /** The app as it would be saved; throws why it cannot be. */
   definition(): MapAppDefinition;
   dispose(): void;
@@ -238,27 +268,32 @@ interface Held extends Looked {
   datesKept: readonly string[];
 }
 
-export function createAppDraft(options: {
-  readonly session: MapSession;
+/** What a draft makes of its panels, told apart by: how each is asked, by its user and the map's filter too, never what it shows, which only asking again changes. */
+const panelsAs = ({ session, panels }: DraftOf): string => JSON.stringify(panels.map(({ key, title, icon, surface, given, held }) => [
+  key, title, icon, surface, [...given], [...held].map(([id, result]) => [id, session.results.get(result)?.ranInside?.condition]),
+]));
+
+export function createAppDraft(options: DraftOf & {
   readonly sendUi: SendUi;
-  readonly panels: readonly PanelToSave[];
-  readonly layout?: LayoutNode;
-  /** What of the app is the workspace's: its map and catalogs, and its title, `named` by its user or else the map's. */
-  readonly app: Pick<MapAppDefinition, "map" | "catalogs"> & { readonly title: string; readonly named: boolean };
   readonly by: DraftingWith;
+  /** What its author wrote in one begun before of other panels. */
+  readonly words?: AuthorWords;
 }): AppDraft {
-  const { session, sendUi, layout, app, by } = options;
+  const { session, sendUi, by, words: carried } = options;
+  let { layout, app } = options;
+  const made = panelsAs(options);
   const { layers } = session.port;
   const layerOf = (id: string) => layers.find((layer) => layer.id === id)!;
   const life = new AbortController();
   const listeners = new Set<() => void>();
   /** As its author wrote it here, emptied or not. */
-  let title: string | undefined;
-  let intent: string | undefined;
-  let starters: readonly string[] | undefined;
+  let title = carried?.title;
+  let intent = carried?.intent;
+  let starters = carried?.starters;
   let written: AppTexts | undefined;
   let texts: DraftState["texts"] = "writing";
-  let touched = false;
+  let touched = [title, intent, starters].some((each) => each !== undefined);
+  let panelsSet = false;
   const held: Held[] = options.panels.map((panel) => ({ ...look(panel, session, sendUi), out: false, picks: new Map(), datesKept: [] }));
 
   /** Saves a panel, or says what stands in its way; `days` and `stated`: what the Host lets through (`SaveOptions`). */
@@ -450,6 +485,7 @@ export function createAppDraft(options: {
     const moving = change?.state === "making" || change?.state === "made";
     return {
       key: panel.key, title: titleOf(one), out, problems: problems.map(sentence), dates: dates.map(sentence), datesKept: kept, ...purpose,
+      ...(texts === "writing" && one.purpose === undefined && !one.used && change?.state !== "made" ? { waiting: true as const } : {}),
       open: !out && (moving || chosen || problems.length > 0 || (dates.length > 0 && !kept) || choice === undefined || asking === "asking" || purpose.purposeProblem !== undefined || used?.title.problem !== undefined),
       conditions: [...new Set(panel.surface.data.flatMap(({ id, query }) => { const result = shown.get(id); return result ? [fixedLine(query, result, layerOf(result.layerId), !one.used && choice === "keep")] : []; }))],
       choices, canChange: !out && !moving && asking !== "asking" && fixes !== undefined && (chosen || fixes.length > 0), ...(fixes?.length ? { fixes } : {}),
@@ -486,7 +522,9 @@ export function createAppDraft(options: {
       : open.length > 0 ? `Still to settle: ${open.join(", ")}.`
       : !called.trim() ? "Give the app a title." : !words.trim() ? "Say what the app is for." : undefined;
     return {
-      title: called, titled: title !== undefined || app.named ? "author" : suggested !== undefined ? "written" : "map", intent: words, starters: Array.from({ length: MAX_STARTERS }, (_, index) => (starters ?? written?.starters ?? [])[index] ?? ""), panels, texts, touched, ...(blocked ? { blocked } : {}),
+      title: called, titled: title !== undefined || app.named ? "author" : suggested !== undefined ? "written" : "map", intent: words, starters: starters ?? written?.starters ?? [],
+      waiting: { title: texts === "writing" && title === undefined && !app.named, intent: texts === "writing" && intent === undefined, starters: texts === "writing" && carried?.starters === undefined },
+      panels, texts, touched, renewed: carried?.panelsSet ?? false, ...(blocked ? { blocked } : {}),
     };
   }
 
@@ -515,7 +553,7 @@ export function createAppDraft(options: {
     state = read();
     for (const listener of listeners) listener();
   }
-  const change = (key: string, next: (one: Held) => void) => { const one = held.find(({ panel }) => panel.key === key); touched = true; if (one) next(one); changed(); };
+  const change = (key: string, next: (one: Held) => void) => { const one = held.find(({ panel }) => panel.key === key); touched = true; panelsSet = true; if (one) next(one); changed(); };
 
   /** Lets go of what was being made of a panel, or was: what comes back of it after is no longer waited for. */
   function letGo(one: Held): void {
@@ -556,6 +594,7 @@ export function createAppDraft(options: {
     const run: Change = { state: "making", again, choice, abort: new AbortController() };
     one.change = run;
     touched = true;
+    panelsSet = true;
     changed();
     const mine = () => one.change === run && !life.signal.aborted;
     const { key, icon } = one.panel;
@@ -583,7 +622,12 @@ export function createAppDraft(options: {
 
   void by.writeTexts(held.map(({ panel, inside, queries }) => ({
     key: panel.key, title: panel.title, data: panel.surface.data, ui: panel.surface.ui, ...(queries ? { filter: [...inside.values()].join("; ") } : {}),
-  })), layers, life.signal).then((made) => { written = made; texts = "written"; }, () => { texts = "failed"; }).then(changed);
+  })), layers, life.signal).then((made) => {
+    written = made;
+    texts = "written";
+    // Those its author began meanwhile stay, and come first.
+    if (starters && !carried?.starters) starters = [...starters, ...made.starters.filter((text) => !starters!.includes(text)).slice(0, Math.max(0, MAX_WRITTEN_STARTERS - starters.length))];
+  }, () => { texts = "failed"; }).then(changed);
 
   return {
     getState: () => state,
@@ -594,6 +638,8 @@ export function createAppDraft(options: {
     setTitle(next) { touched = true; title = next; changed(); },
     setIntent(next) { touched = true; intent = next; changed(); },
     setStarter(index, text) { touched = true; starters = state.starters.map((each, at) => (at === index ? text : each)); changed(); },
+    addStarter() { if (state.starters.length < MAX_STARTERS) { touched = true; starters = [...state.starters, ""]; changed(); } },
+    removeStarter(index) { touched = true; starters = state.starters.filter((_, at) => at !== index); changed(); },
     setPurpose: (key, purpose) => change(key, (one) => { one.purpose = purpose; }),
     setFilter: (key, choice) => change(key, (one) => { if (!locked(one)) one.choice = choice; }),
     keepDates: (key, keep) => change(key, (one) => { if (one.used || !locked(one)) one.datesKept = keep ? checkOf(one).days : []; }),
@@ -633,6 +679,13 @@ export function createAppDraft(options: {
       one.picks.clear();
     }),
     setPanelTitle: (key, next) => change(key, (one) => { one.title = next; }),
+    words: () => ({ ...(title !== undefined ? { title } : {}), ...(intent !== undefined ? { intent } : {}), ...(starters ? { starters } : {}), panelsSet }),
+    resume(now) {
+      if (now.session !== session || panelsAs(now) !== made) return false;
+      ({ layout, app } = now);
+      changed();
+      return true;
+    },
     definition() {
       if (state.blocked) throw new Error(state.blocked);
       const surfaces = held.filter(({ out }) => !out).map((one): SavedSurface => {

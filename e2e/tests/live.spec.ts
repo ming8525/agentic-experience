@@ -214,7 +214,7 @@ test("live: a workspace's panels, one asked inside a map filter, are saved as a 
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });
   const log = page.getByTestId("chat-log");
-  const saveAs = page.getByRole("button", { name: "Save as app" });
+  const saveAs = page.getByRole("button", { name: "Share as app" });
   const send = async (text: string) => {
     await composer.fill(text);
     await page.getByRole("button", { name: "Send" }).click();
@@ -232,20 +232,20 @@ test("live: a workspace's panels, one asked inside a map filter, are saved as a 
   const shown = await wordsOf(page);
 
   await saveAs.click();
-  const dialog = page.getByRole("dialog", { name: "Save as app" });
-  await expect(dialog.getByText(/were written from how the panels are made/)).toBeVisible({ timeout: 120_000 });
+  const dialog = page.getByRole("dialog", { name: "Share as app" });
+  await expect(dialog.getByText(/^We drafted the text below/)).toBeVisible({ timeout: 120_000 });
   const cards = dialog.locator(".app-panel");
   for (const card of await cards.all()) {
-    console.log(`${await card.locator("h3").innerText()} [${await card.locator(".app-panel-head .subtle").innerText()}]`);
+    console.log(`${await card.locator("h3").innerText()} [${await card.locator(".app-panel-head .app-state").innerText()}]`);
     console.log(`  fixed: ${JSON.stringify(await card.getByRole("list", { name: "Conditions" }).getByRole("listitem").allInnerTexts())}`);
     console.log(`  purpose: ${await card.getByRole("textbox", { name: "What it answers" }).inputValue()}`);
     console.log(`  filter: ${JSON.stringify(await card.locator("fieldset").allInnerTexts())}`);
   }
   console.log(`intent: ${await dialog.getByRole("textbox", { name: /^What the app is for/ }).inputValue()}`);
-  for (const n of [1, 2, 3]) console.log(`starter ${n}: ${await dialog.getByRole("textbox", { name: `Starter question ${n}` }).inputValue()}`);
+  for (const box of await dialog.getByRole("textbox", { name: /^Starter question/ }).all()) console.log(`starter: ${await box.inputValue()}`);
   await dialog.getByRole("textbox", { name: "Title" }).fill("Live app run");
-  await dialog.getByRole("button", { name: "Save app" }).click();
-  await expect(dialog).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Share app" }).click();
+  await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
   const before = modelRequests;
   const opening = page.context().waitForEvent("page");
   await page.getByRole("link", { name: "Open app" }).click();
@@ -299,9 +299,9 @@ test("live: a panel near a place is fixed for the app, its users drawing the pla
   const keys = await panels(page).evaluateAll((each) => each.map((panel) => panel.getAttribute("data-panel")!));
   const before = await Promise.all(keys.map((key) => wordsOf(page.locator(`[data-panel="${key}"].workspace-panel`))));
 
-  await page.getByRole("button", { name: "Save as app" }).click();
-  const dialog = page.getByRole("dialog", { name: "Save as app" });
-  await expect(dialog.getByText(/were written from how the panels are made/)).toBeVisible({ timeout: 120_000 });
+  await page.getByRole("button", { name: "Share as app" }).click();
+  const dialog = page.getByRole("dialog", { name: "Share as app" });
+  await expect(dialog.getByText(/^We drafted the text below/)).toBeVisible({ timeout: 120_000 });
   const cards = dialog.locator(".app-panel");
   const near = cards.filter({ hasText: "near a place found" }), counted = cards.filter({ hasNotText: "near a place found" });
   await expect(near).toHaveCount(1);
@@ -333,8 +333,8 @@ test("live: a panel near a place is fixed for the app, its users drawing the pla
   const changedTitle = await typed.getByRole("textbox", { name: "Panel title" }).inputValue();
   const drawnTitle = await placed.getByRole("textbox", { name: "Panel title" }).inputValue();
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Live change run");
-  await dialog.getByRole("button", { name: "Save app" }).click();
-  await expect(dialog).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Share app" }).click();
+  await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
 
   const models = modelRequests;
   const opening = page.context().waitForEvent("page");
