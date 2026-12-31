@@ -12,7 +12,9 @@
  *   is kept. The layers' server is the portal's own, as `rest/info` says.
  * - The author's web maps, for the map modal: who is signed in, both maps
  *   newest first, and the first's thumbnail, given only with the token as
- *   `X-Esri-Authorization` (`THUMBNAIL_URL`).
+ *   `X-Esri-Authorization` (`THUMBNAIL_URL`) and, as the portal does, only as
+ *   of the item's `modified`, redirected there otherwise; the other's is
+ *   redirected off the portal (`THUMBNAIL_ELSEWHERE`).
  * - The portal's geocoder: `findAddressCandidates` answers one landmark;
  *   every request is kept, and nothing else of the geocoder is answered.
  * - The ArcGIS SDK's assets (workers, wasm, the map components' strings),
@@ -127,6 +129,10 @@ function sdkAssets(): Promise<{ dir: string; prefix: string }[]> {
 
 /** The first map's thumbnail, as the portal serves it. */
 export const THUMBNAIL_URL = `${PORTAL}/sharing/rest/content/items/${ITEM_ID}/info/thumbnail/map.png`;
+/** When the first map was modified, which its thumbnail is asked with. */
+export const THUMBNAIL_MODIFIED = Date.UTC(2026, 10, 20);
+/** Where the other map's thumbnail is redirected, which nothing may ask. */
+export const THUMBNAIL_ELSEWHERE = "https://outside.example/thumbnail/other.png";
 /** A 1×1 PNG. */
 const THUMBNAIL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
@@ -245,11 +251,13 @@ export async function stub(page: Page, options: StubOptions = {}): Promise<Stubs
     if (address === `${portal}/community/self`) return json(route, { username: ITEM.owner });
     if (address === `${portal}/search`) {
       return json(route, { results: [
-        { ...ITEM, modified: Date.UTC(2026, 10, 20), thumbnail: "thumbnail/map.png" },
-        { ...OTHER_ITEM, modified: Date.UTC(2026, 9, 2), access: "private" },
+        { ...ITEM, modified: THUMBNAIL_MODIFIED, thumbnail: "thumbnail/map.png" },
+        { ...OTHER_ITEM, modified: Date.UTC(2026, 9, 2), access: "private", thumbnail: "thumbnail/other.png" },
       ] });
     }
+    if (address === `${portal}/content/items/${OTHER_ITEM.id}/info/thumbnail/other.png`) return route.fulfill({ status: 302, headers: { ...CORS, location: THUMBNAIL_ELSEWHERE } });
     if (address === THUMBNAIL_URL) {
+      if (url.searchParams.get("v") !== String(THUMBNAIL_MODIFIED)) return route.fulfill({ status: 302, headers: { ...CORS, location: `${THUMBNAIL_URL}?v=${THUMBNAIL_MODIFIED}` } });
       return request.headers()["x-esri-authorization"] === `Bearer ${STUB_TOKEN}`
         ? route.fulfill({ status: 200, headers: { ...CORS, "content-type": "image/png" }, body: THUMBNAIL })
         : json(route, { error: { code: 403, message: "You do not have permissions to access this resource or perform this operation." } });

@@ -883,6 +883,8 @@ no purpose, so whether an accepted one stated its limit is not known.
   cases by type was placed as a panel; asked to keep only those with an arrest, the model changed that panel where it was, on its key;
   asked where the result is, it said the panel to the right of the map; closed by hand, the panel was opened again by the model with the same
   numbers. Asked where, neither answer said "workspace", and in the second run, where it was checked, no request to the model held the word. Reloaded, all of it was back with no model call.
+- **Map cards' thumbnails** (12-31, devext, `fix/card-thumbnails`, one run): asked as of each item's `modified`, all 8 maps on the home page showed theirs (5 public, 1 of the organization,
+  2 private), each answered at once with no redirect, and so did a saved chat's card on ChicagoCr (public). Asked without it, in the same run, the 5 public ones were redirected, refused, and showed the placeholder.
 - **A workspace saved as an app** (12-30, default model, `feat/save-as-app`, one run on the final prompt): the map filtered to 2015, a panel of crimes by type following
   the filter and a list of robberies ignoring it. The filter was written into the first ("Year is 2015", fixed) and none into the second. Purposes: "Counts crimes in
   2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each

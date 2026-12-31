@@ -15,12 +15,13 @@ interface Seen {
   readonly url: URL;
   readonly headers: Record<string, string>;
   readonly credentials?: RequestCredentials;
+  readonly redirect?: RequestRedirect;
 }
 
 function portal(replies: unknown[]) {
   const seen: Seen[] = [];
   const fetch = (async (input: string, init?: RequestInit) => {
-    seen.push({ url: new URL(input), headers: (init?.headers ?? {}) as Record<string, string>, ...(init?.credentials ? { credentials: init.credentials } : {}) });
+    seen.push({ url: new URL(input), headers: (init?.headers ?? {}) as Record<string, string>, ...(init?.credentials ? { credentials: init.credentials } : {}), ...(init?.redirect ? { redirect: init.redirect } : {}) });
     const reply = replies.shift();
     if (reply instanceof Response) return reply;
     return new Response(JSON.stringify(reply), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -43,7 +44,7 @@ test("asks who is signed in, then searches their web maps newest first, with the
   // A private map's thumbnail: fetched with the header and drawn from the image, never from a URL an <img> would load.
   const image = await fetchThumbnail({ portal: "https://devext.arcgis.com", token: TOKEN, map: maps[0]!, fetch });
   assert.equal(image?.type, "image/png");
-  assert.equal(seen[2]!.url.href, `https://devext.arcgis.com/sharing/rest/content/items/${CHICAGO}/info/thumbnail/map.png`);
+  assert.equal(seen[2]!.url.href, `https://devext.arcgis.com/sharing/rest/content/items/${CHICAGO}/info/thumbnail/map.png?v=1700000000000`, "as of when the item was modified, which the portal does not redirect");
   assert.equal(seen[0]!.url.href, "https://devext.arcgis.com/sharing/rest/community/self?f=json");
   const search = seen[1]!.url;
   assert.equal(search.origin + search.pathname, "https://devext.arcgis.com/sharing/rest/search");
@@ -54,6 +55,7 @@ test("asks who is signed in, then searches their web maps newest first, with the
   for (const request of seen) {
     assert.equal(request.headers["X-Esri-Authorization"], `Bearer ${TOKEN}`);
     assert.equal(request.credentials, "omit");
+    assert.equal(request.redirect, "error", "the token never follows a redirect");
     assert.ok(!request.url.href.includes(TOKEN), "the token never goes in a URL");
     assert.ok(!request.url.searchParams.has("token"));
   }
