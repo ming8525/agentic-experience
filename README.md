@@ -15,7 +15,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 ## What it does
 
 - **Sign in** (`/login`) once; the sign-in holds across every page.
-- **New workspace** (`/`): pick one of your web maps, or paste an item id, and talk about it in a workspace of its own
+- **Home** (`/`): the workspaces you saved last, and your latest web maps to start a new one on; **New workspace**, on every page beside it,
+  picks from all of them, or by an item id. You talk about the map in a workspace of its own
   (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
   new workspace. Leaving one with something unsaved asks first.
 - **Save** in a workspace keeps its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
@@ -68,7 +69,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
   or ask a follow-up. A completed answer can be copied, or quoted into the next message so
   "locate them" refers to its features.
-- **Pages:** `/` New workspace, `/workspace?webmap=<item id>` a workspace on a map (`&portal=`, `&catalogs=chart,format`), `/workspace?id=<id>` a saved one,
+- **Pages:** `/` home, `/workspace?webmap=<item id>` a workspace on a map (`&portal=`, `&catalogs=chart,format`), `/workspace?id=<id>` a saved one,
   `/workspaces` those saved,
   `/apps` the saved apps (import, export, delete), `/?app=id` an app, `/build[?app=id]` the builder.
 
@@ -94,7 +95,7 @@ pnpm preview      # http://127.0.0.1:4175
 The sample web map is **ChicagoCr** on `devext.arcgis.com`: one point layer of 134 crimes
 (2010–2015), 21 fields with truncated, un-aliased names (`Primary_Ty`, `Location_D`) and a
 string `Arrest` field (`'TRUE'`/`'FALSE'`). Its item id is
-`6ff29945e7264bb8a07bf2f6668a0588`; pick it on New workspace (or paste the id), or open
+`6ff29945e7264bb8a07bf2f6668a0588`; pick it on the home page (or paste the id in New workspace), or open
 `/workspace?webmap=6ff29945e7264bb8a07bf2f6668a0588`.
 
 Every path serves `index.html` (Vite's SPA fallback does this in dev and preview; a static
@@ -120,7 +121,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: a map chosen on New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted, its docks, tabs, launcher and marks as they were left; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
+Covered, one journey per rule: a map chosen on the home page or in New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted, its docks, tabs, launcher and marks as they were left; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
@@ -131,7 +132,7 @@ draft request whose surface is made before its card; a layer lacking a baseline 
 
 **Live tier** (`E2E_LIVE=1 pnpm e2e`): a smoke test over the main line, headed, against the dev server on
 :5175 (the registered callback; started if not running). You sign in in the popup, or add
-`E2E_SIGN_IN=<absolute path to a git-ignored .env>` (below); it then chooses ChicagoCr on New workspace, asks the real
+`E2E_SIGN_IN=<absolute path to a git-ignored .env>` (below); it then chooses ChicagoCr from the home page, asks the real
 model about it and expects 134, places a panel with a button on its whole result, saves and reloads the workspace, checks that the button still zooms to what the panel shows, and that leaving the workspace asks first and, refused, keeps it. A second test saves and reloads a panel of what is within 1 km of a place (`LIVE_PLACE`, another than Union Station), which is not looked up again, and leaves two screenshots in `e2e/test-results/` to compare its marker. A third saves two panels, one inside a filter, as an app, prints what was written for it, opens it in its own tab and asks about a panel closed there (`LIVE_REOPEN`, another question). Traces, videos and screenshots are off,
 no storage state is saved, and `e2e/test-results/` is ignored by git.
 For the preview feedback journey use `E2E_LIVE=builder pnpm e2e` with access to the US Major Cities web map:

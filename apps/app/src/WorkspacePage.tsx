@@ -15,7 +15,7 @@ import type { SavedWorkspace, WorkspaceStatus } from "@agentic-workspace/runtime
 import { AppPage, NoAppPage } from "@agentic-workspace/runtime/AppPage.js";
 import type { ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { navigate, useLeaveWarning } from "@agentic-workspace/web/navigation.js";
-import { MapPicker } from "@agentic-workspace/web/portal/MapPicker.js";
+import { NewWorkspace } from "./NewWorkspace.js";
 import { SaveAsApp } from "./SaveAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
 import { workspaces as store } from "./workspaces.js";
@@ -270,16 +270,7 @@ function MapChip({ title, current, connection }: { readonly title: string; reado
         <span>{title}</span>
       </button>
       {picking && (
-        <MapPicker
-          connection={connection}
-          current={current}
-          returnFocus={chip}
-          onClose={() => setPicking(false)}
-          onChoose={(itemId) => {
-            setPicking(false);
-            if (itemId !== current) navigate(`/workspace?webmap=${itemId}`);
-          }}
-        />
+        <NewWorkspace connection={connection} current={current} returnFocus={chip} onClose={() => setPicking(false)} />
       )}
     </span>
   );

@@ -30,11 +30,12 @@ test("live: after signing in, a map is chosen on New workspace, a question about
 
   await page.goto("/");
   await signIn(page);
-  const choose = page.getByRole("heading", { name: "Choose a web map" });
+  const choose = page.getByRole("heading", { name: "Start from a map" });
   await expect(choose).toBeVisible({ timeout: SIGN_IN_MS });
   // The portal answers the search: the account's own maps, or that it has none.
-  await expect(page.locator(".map-card").first().or(page.getByText("You have no web maps on this portal."))).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("button.map-card").first().or(page.getByText("You have no web maps on this portal."))).toBeVisible({ timeout: 60_000 });
   // By its id, as the account need not own it.
+  await page.getByRole("button", { name: "Browse all maps" }).click();
   await page.getByLabel("Web map item id").fill(SAMPLE);
   await page.getByRole("button", { name: "Open", exact: true }).click();
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
@@ -133,7 +134,7 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 240_000 });
   await expect(log.getByRole("alert")).toHaveCount(0);
   console.log(`asked again: ${JSON.stringify((await log.locator(".chat-assistant").last().innerText()).slice(0, 400))}`);
-  const leaving = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New workspace" });
+  const leaving = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" });
   const finished = modelRequests;
   const ways: [string, () => Promise<unknown>][] = [
     ["confirm", () => leaving.click()],
@@ -152,7 +153,7 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   await expect(choose).toBeVisible();
   // What the run saved goes with it.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
-  const own = page.locator(".apps-list li", { hasText: "Live smoke run" });
+  const own = page.locator(".workspace-cards > li", { hasText: "Live smoke run" });
   await own.getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
   expect(modelRequests, "leaving asks no model").toBe(finished);
@@ -213,7 +214,7 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, s
   expect(modelRequests, "opening asks no model").toBe(before.model);
 
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
-  const own = page.locator(".apps-list li", { hasText: "Live place run" });
+  const own = page.locator(".workspace-cards > li", { hasText: "Live place run" });
   await own.getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
 });

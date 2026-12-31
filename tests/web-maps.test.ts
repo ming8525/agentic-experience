@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fetchThumbnail, searchMyWebMaps, webMapQuery } from "@agentic-workspace/web/portal/web-maps.js";
+import { fetchThumbnail, searchMyWebMaps, webMapQuery, webMapsById } from "@agentic-workspace/web/portal/web-maps.js";
 
 const TOKEN = "tok-123.secret";
 const CHICAGO = "6ff29945e7264bb8a07bf2f6668a0588";
@@ -66,6 +66,17 @@ test("a thumbnail is one file under the item's info, and only an image is drawn"
   }
   assert.equal(seen.length, 0, "nothing is asked for a name that is not a thumbnail");
   assert.equal(await fetchThumbnail({ portal: "https://devext.arcgis.com", token: TOKEN, map: { id: CHICAGO, thumbnail: "thumbnail/a.png" }, fetch }), null);
+});
+
+test("maps are asked for by id in one search, each once and only by what is an id; with none, nothing is asked", async () => {
+  const { fetch, seen } = portal([{ results: [{ id: CHICAGO, title: "ChicagoCr", owner: "another" }] }]);
+  const search = { portal: "https://devext.arcgis.com", token: TOKEN, fetch };
+  assert.deepEqual(await webMapsById(search, ["x OR owner:me"]), []);
+  assert.equal(seen.length, 0);
+  const other = "0".repeat(32);
+  assert.deepEqual((await webMapsById(search, [CHICAGO, other, CHICAGO])).map(({ id, owner }) => [id, owner]), [[CHICAGO, "another"]]);
+  assert.equal(seen[0]!.url.searchParams.get("q"), `id:${CHICAGO} OR id:${other}`);
+  assert.equal(seen[0]!.headers["X-Esri-Authorization"], `Bearer ${TOKEN}`);
 });
 
 test("a keyword is one quoted phrase, so it cannot widen the query", async () => {

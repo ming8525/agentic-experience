@@ -7,6 +7,7 @@ import { BrandMark } from "@agentic-workspace/web/model/BrandMark.js";
 import { ConnectionBadge, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { TitleDialog } from "./TitleDialog.js";
+import { WorkspaceCards } from "./WorkspaceCards.js";
 import { workspaces as store } from "./workspaces.js";
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -44,28 +45,26 @@ export function WorkspacesPage({ owner, connection }: { readonly owner: Workspac
         <span className="stage-label">Workspaces</span>
         <ConnectionBadge connection={connection} />
       </header>
-      <section className="apps-page">
+      <section className="page-body a2ui-light">
         <p className="subtle">Saved in this browser by {username}. A workspace keeps its map, panels, layout and conversation.</p>
         {failed && <p className="dialogue-error" role="alert">{failed}</p>}
         {listed?.length === 0 && <p className="subtle">None is saved yet. Start one from New workspace, and save it there.</p>}
         {listed && listed.length > 0 && (
-          <ul className="apps-list">
-            {listed.map((entry) => ("error" in entry ? (
+          <WorkspaceCards
+            connection={connection}
+            workspaces={listed.flatMap((entry) => ("workspace" in entry ? [entry.workspace] : []))}
+            actions={({ id, title }) => <>
+              <button type="button" className="link-button" onClick={() => setRenaming({ id, title })}>Rename</button>
+              <button type="button" className="link-button" onClick={() => void remove(id, title)}>Delete</button>
+            </>}
+          >
+            {listed.map((entry) => "error" in entry && (
               <li key={entry.id}>
                 <span><strong>{entry.id}</strong> <span className="dialogue-error">cannot be read: {entry.error}</span></span>
                 <span className="apps-actions"><button type="button" className="link-button" onClick={() => void remove(entry.id, entry.id)}>Delete</button></span>
               </li>
-            ) : (
-              <li key={entry.id}>
-                <a href={addressOf(`/workspace?id=${entry.id}`)} onClick={followLink}><strong>{entry.workspace.title}</strong></a>
-                <span className="subtle">Saved {new Date(entry.workspace.savedAt).toLocaleString()}</span>
-                <span className="apps-actions">
-                  <button type="button" className="link-button" onClick={() => setRenaming({ id: entry.id, title: entry.workspace.title })}>Rename</button>
-                  <button type="button" className="link-button" onClick={() => void remove(entry.id, entry.workspace.title)}>Delete</button>
-                </span>
-              </li>
-            )))}
-          </ul>
+            ))}
+          </WorkspaceCards>
         )}
       </section>
       {renaming && (
