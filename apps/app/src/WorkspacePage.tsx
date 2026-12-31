@@ -1,6 +1,6 @@
 /**
  * A workspace: the app's own page (`AppPage`) on the map its address names (`?webmap=`), or a saved one (`?id=`), set out
- * again with no model. Its title is the map's, and chooses another, which is another workspace.
+ * again with no model. Its map, beside its title, chooses another, which is another workspace; its title renames it.
  *
  * It is saved when its user says so, conversation and all, under a title they give the first time, its address then its
  * own; the page stays as it is. Leaving asks first while something is unsaved. Its open panels may be saved as an app (`SaveAsApp.tsx`), which changes nothing of it: it is as
@@ -122,6 +122,17 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
     }
   }
 
+  /** Its name alone, at once: nothing else of it is saved. Why not, when it was not. */
+  async function rename(title: string): Promise<string | undefined> {
+    try {
+      await store.rename(owner, saved!.id, title);
+      setSaved((now) => now && { ...now, title });
+      return undefined;
+    } catch (error) {
+      return reasonOf(error);
+    }
+  }
+
   return (
     <AppPage
       definition={definition}
@@ -129,22 +140,51 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
       keeping={{ ...(saved ? { opening: saved } : {}), onStarted: setWorkspace }}
       notice={<Lost workspace={workspace} status={status} />}
       heading={(title) => <>
-        {saved && <span className="stage-label workspace-title">{saved.title}</span>}
+        {saved && <Title title={saved.title} rename={rename} />}
         <MapChip title={title} current={definition.map.itemId} connection={connection} />
-        <Save title={saved ? undefined : title} status={status} workspace={workspace} keep={keep} />
-        <SaveAsApp title={saved?.title ?? title} definition={definition} status={status} workspace={workspace} apps={apps} />
       </>}
+      actions={(title) => (
+        <Save title={saved ? undefined : title} status={status} workspace={workspace} keep={keep}>
+          <SaveAsApp title={saved?.title ?? title} definition={definition} status={status} workspace={workspace} apps={apps} />
+        </Save>
+      )}
     />
   );
 }
 
-/** Save, with whether there is something to, and whether it was. */
-function Save({ title, status, workspace, keep }: {
-  /** What it would be called, until it is first saved. */
+/** A saved workspace's title, pressed to rename it. */
+function Title({ title, rename }: { readonly title: string; rename(title: string): Promise<string | undefined> }) {
+  const [naming, setNaming] = useState(false);
+  return <>
+    <button type="button" className="workspace-title" aria-label={`Rename “${title}”`} title={`${title}. Rename`} aria-haspopup="dialog" onClick={() => setNaming(true)}>{title}</button>
+    {naming && <TitleDialog heading="Rename the workspace" title={title} action="Rename" onClose={() => setNaming(false)} onNamed={rename} />}
+  </>;
+}
+
+const MAX_SUGGESTED = 60;
+
+/** A workspace's first question as a title to begin from, cut at a word where it has them. */
+function titleFrom(question: string): string {
+  const words = question.replace(/\s+/g, " ").trim();
+  const letters = [...words];
+  if (letters.length <= MAX_SUGGESTED) return words;
+  const cut = letters.slice(0, MAX_SUGGESTED - 1).join("");
+  const space = cut.lastIndexOf(" ");
+  return `${space > MAX_SUGGESTED / 2 ? cut.slice(0, space) : cut}…`;
+}
+
+/**
+ * Save, at the end of what it says and what else is done, so it stays where it is as those change. It is the page's primary
+ * button only while something is unsaved, and pressed all the same without: the view and folded docks are kept with it, and
+ * are never unsaved.
+ */
+function Save({ title, status, workspace, keep, children }: {
+  /** What it would be called with nothing asked in it, until it is first saved. */
   readonly title: string | undefined;
   readonly status: WorkspaceStatus;
   readonly workspace: SavedWorkspace | null;
   keep(title?: string): Promise<string | undefined>;
+  readonly children: ReactNode;
 }) {
   const [naming, setNaming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -166,8 +206,10 @@ function Save({ title, status, workspace, keep }: {
   const words = said?.failed ? said.text : status.unsaved ? "Unsaved changes" : said ? [said.text, unsentWords].filter(Boolean).join(" ") : "";
   return (
     <span className="workspace-save">
+      <span className={said?.failed ? "dialogue-error" : "subtle"} role={said?.failed ? "alert" : "status"} title={words}>{words}</span>
+      {children}
       <button
-        type="button" className="primary-button" disabled={status.busy || saving || status.failed !== undefined}
+        type="button" className={status.unsaved ? "primary-button" : "secondary-button"} disabled={status.busy || saving || status.failed !== undefined}
         title={status.failed !== undefined ? NOT_WHOLE : status.busy ? BUSY : "Save the map, panels, layout and conversation"}
         onClick={() => {
           if (title === undefined) { void save(); return; }
@@ -175,9 +217,8 @@ function Save({ title, status, workspace, keep }: {
           setNaming(true);
         }}
       >{saving ? "Saving…" : "Save"}</button>
-      <span className={said?.failed ? "dialogue-error" : "subtle"} role={said?.failed ? "alert" : "status"} title={words}>{words}</span>
       {naming && (
-        <TitleDialog heading="Save the workspace" title={title ?? ""} action="Save" onClose={() => setNaming(false)} onNamed={save}>
+        <TitleDialog heading="Save the workspace" title={titleFrom(workspace?.firstAsked() ?? title ?? "")} action="Save" onClose={() => setNaming(false)} onNamed={save}>
           <p className="subtle">Its map, panels, layout and conversation are saved in this browser.</p>
           {unsentWords && <p className="subtle">{unsentWords}</p>}
         </TitleDialog>

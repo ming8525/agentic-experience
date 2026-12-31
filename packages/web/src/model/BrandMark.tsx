@@ -1,4 +1,4 @@
-/** The product's mark, "ax" (Agentic Experience) on a hexagon in the Builder's amber: on the sign-in page and at the head of the Builder's pages. */
+/** The product's mark, "ax" (Agentic Experience) on a hexagon in the Builder's amber: on the sign-in page and at the head of every page. */
 
 import { useId } from "react";
 

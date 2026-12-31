@@ -35,8 +35,6 @@ export function SaveAsApp({ title, definition, status, workspace, apps }: {
   const lost = status.lost.filter(({ kind }) => kind === "panel").map((item) => `“${item.title}”`);
   return (
     <span className="workspace-save-as">
-      <button type="button" className="secondary-button" disabled={why !== undefined} title={why ?? "Save the open panels as a new app"}
-        onClick={() => setDraft(workspace!.draftApp({ title, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }))}>Save as app</button>
       {saved !== undefined && (
         <span className="subtle" role="status">
           Saved as app.{" "}
@@ -44,6 +42,8 @@ export function SaveAsApp({ title, definition, status, workspace, apps }: {
           <a href={addressOf(`/?app=${saved}`)} target="_blank" rel="opener">Open app</a>
         </span>
       )}
+      <button type="button" className="secondary-button" disabled={why !== undefined} title={why ?? "Save the open panels as a new app"}
+        onClick={() => setDraft(workspace!.draftApp({ title, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }))}>Save as app</button>
       {draft && <Draft draft={draft} lost={lost} onClose={() => setDraft(undefined)} onSave={() => {
         setSaved(apps.save(draft.definition()).id);
         setDraft(undefined);

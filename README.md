@@ -19,7 +19,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
   new workspace. Leaving one with something unsaved asks first.
 - **Save** in a workspace keeps its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
-  and conversation, in this browser, for your account. Answers in the chat keep what they showed; panels are asked again. It then has an address of its own, `/workspace?id=…`, and is under
+  and conversation, in this browser, for your account. Answers in the chat keep what they showed; panels are asked again. Its first
+  question is offered as its title, which renames it when clicked. It then has an address of its own, `/workspace?id=…`, and is under
   **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, to go on with; what could not
   be put back is said, to try again or remove.
 - **Save as app** in a workspace, saved or not, makes a new app of its open panels, where they sit, with no builder. A panel of what
