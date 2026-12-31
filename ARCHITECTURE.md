@@ -39,7 +39,7 @@ apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→
             dependency direction checked by tests/boundaries.test.ts
 
 apps/app    one deployment, one document: /login, / (home), /workspace?webmap=… or ?id=…, /workspaces, /apps, /?app=id, /build (no page links to it), no reload between pages;
-            NavShell the navigation beside the first four, with New workspace (NewWorkspace, choosing its map), HomePage, WorkspaceCards, WorkspacePage (the app's page on a map, new or saved, with Save), SaveAsApp (its panels made an app), WorkspacesPage
+            NavShell the navigation beside the first four, with New workspace (NewWorkspace, choosing its map), HomePage, WorkspaceCards, WorkspacePage (the app's page on a map, new or saved, keeping it), SaveAsApp (its panels made an app), WorkspacesPage
 web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed before it expires), navigation (and asking before a page that would lose something is left), web map search and MapPicker (the user's maps as cards, on a page or in a modal)
 definition  checking (parseDefinition) and storing app definitions; a saved workspace's record (workspace-record; its map workspace-map-state, conversation workspace-conversation and results workspace-results) and its store in IndexedDB (workspace-store)
 chat        the transcript and ChatView, shared by the app and the builder
@@ -49,7 +49,7 @@ app-agent   the app's model at work, with no page: surface-kernel (capture, open
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it), surface-maker (one surface made or changed, for the builder or a panel saved as an app, its inputs tried), surface-change (what a panel changed for its app is to ask, and what is sent held to it), app-texts (one request for the words of an app saved from a workspace)
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
-            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), saved-conversation (its conversation, kept, and taken back before its map), kept-answers (what a kept answer is held to), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
+            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), autosave (when it is written, and what stops it), saved-conversation (its conversation, kept, and taken back before its map), kept-answers (what a kept answer is held to), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
             surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); AppsPage.
             Its agent: builder-agent.ts the turn, its tools builder-tools.ts, the surfaces they make builder-surfaces.ts, the app written
@@ -442,8 +442,10 @@ Design, in the builder's composer) or by a builder write (shown in Design, never
 next starts once the one before is let go and idle: let go, its turn is abandoned and its session drops whatever a tool still running would do to the map, so
 nothing it left can answer into the next.
 
-Saving a workspace (`runtime/agent/saved-workspace.ts`, `definition/workspace-record.ts`, `workspace-store.ts`): the page asks the conversation for its content
-and keeps it under the signed-in owner. The map's part is the session's (`MapSession.saved`, `map/src/session/saved.ts`): the view as a center and a scale, so it is
+Saving a workspace (`runtime/agent/autosave.ts`, `saved-workspace.ts`, `definition/workspace-record.ts`, `workspace-store.ts`): `SavedWorkspace.onEdited` tells each change of what is
+kept, by comparing it with what was last seen. The autosave writes a second after the last one, or as what is being asked ends, under the signed-in owner; what changes as it writes is
+written after it. It belongs to the page, not the run, so the record is one whatever the map does. The store refuses a write over a record saved or deleted since this page read it, by its `savedAt`; a rename leaves that, and
+is read as the record is written. An input set and not run is told by the panel's own data model (`onWritten`), and said beside Saved. The map's part is the session's (`MapSession.saved`, `map/src/session/saved.ts`): the view as a center and a scale, so it is
 the same whatever room the map has; the layers shown otherwise than the web map opens them; each filter's condition as set, which names no result; the selection;
 the features marked, by id and name; the sets shown apart, by their features' ids and words; every place found, as the geocoder gave it, and which one is marked. A filter near a place names it (`GeometrySource`'s `place`). A panel is its answer's surface, stable
 however often it was asked again, with each input as its results last ran with it (`setOf`). Opened, the view goes first, then layers, places,
@@ -464,12 +466,12 @@ surfaces and catalog (`EarlierChat.goOn`): it puts the opening above, as that na
 panels are set out. A map that failed and is tried again finds it unused. Nothing is drawn twice, as an entry is keyed by itself, and what is read stays in place, whatever is put in or
 grows above (`chat/reading-place.ts`). A workspace with nothing said waits for its map as a new one does.
 
-The first save replaces the address, so the page is keyed by its history entry (`useEntry`), not its address, and stays.
+The record made replaces the address, so the page is keyed by its history entry (`useEntry`), not its address, and stays.
 
-Leaving a workspace (`web/navigation.ts`): once its user has asked something, or something is unsaved, `WorkspacePage` says what leaving loses
-(`useLeaveWarning`), and a link, another map, Back and Forward and Sign out ask first; a reload or closing the tab asks in the browser's words. Back
+Leaving a workspace (`web/navigation.ts`): a link, another map, Back and Forward and Sign out wait for what is being written (`useLeaveGuard`), then ask where leaving
+loses something still; a reload or closing the tab, which cannot wait, asks in the browser's words. Back
 changes the browser's address before anyone can be asked, so the address the pages read is held by `navigation.ts`, and one refused sends the browser
-back to its entry. A sign-in that runs out under a page is made again in a modal over it (`SignInAgain`, `apps/app/src/main.tsx`): the page is not unmounted, and
+back to its entry, as one that waits does until it may go: an address replaced meanwhile is that entry's. A sign-in that runs out under a page is made again in a modal over it (`SignInAgain`, `apps/app/src/main.tsx`): the page is not unmounted, and
 `readConnection` then gives other settings, by which the runners make their agent again.
 
 Saving a workspace as an app (`runtime/agent/app-draft.ts`, `apps/app/src/SaveAsApp.tsx`): a draft is begun of the open panels, each its answer's surface with the

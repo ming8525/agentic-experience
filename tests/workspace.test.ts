@@ -22,6 +22,7 @@ import type { LayerInfo, PlaceCandidate } from "@agentic-workspace/map/port.js";
 import { placeCandidate } from "@agentic-workspace/map/place-candidate.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession } from "@agentic-workspace/map/session.js";
+import { createAutosave } from "@agentic-workspace/runtime/agent/autosave.js";
 import type { DraftingWith } from "@agentic-workspace/runtime/agent/app-draft.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import type { SurfaceRenderer } from "@agentic-workspace/runtime/agent/surface-panels.js";
@@ -117,9 +118,10 @@ async function made() {
     await settled(one);
   };
   await one.runner.ask("near the station");
-  assert.deepEqual(one.saved.unsent(), []);
+  assert.equal(one.saved.getStatus().unsent, undefined);
   await (one.panel("typed").view as HeadlessSurface).choose("type", "ROB");
-  assert.deepEqual(one.saved.unsent(), ["Typed"], "typed, and not run yet");
+  await settled(one);
+  assert.equal(one.saved.getStatus().unsent, true, "typed, and not run yet");
   await press("typed", (surface) => surface.pressRun("go"));
   await one.runner.ask("draw");
   await press("drawn", (surface) => surface.pressDraw("area", "rectangle"));
@@ -744,6 +746,213 @@ test("a record is its owner's, read strictly and refused with why; one saved or 
     assert.match(refused.error, why);
   }
   assert.deepEqual((await store.list(OWNER)).map((entry) => [entry.id, "error" in entry]), [["bad", true]], "listed still, to be deleted");
+});
+
+/** A page keeping `one` in a store, as its page does: what it wrote, and what each write waits for or fails with. */
+function keeping(one: ReturnType<typeof room>, records = memoryRecords(), opened?: WorkspaceRecord) {
+  let second = 0;
+  const store = createWorkspaceStore(records.table, { now: () => new Date(Date.now() + (second += 1000)) });
+  const writes: { readonly as: object; readonly said: number }[] = [];
+  const made: string[] = [];
+  const gate = { before: async () => {} };
+  const autosave = createAutosave<WorkspaceRecord>({
+    ...(opened ? { opened } : {}), delay: 20, titleFrom: (question) => question, onMade: ({ id }) => made.push(id),
+    async save(content, as) {
+      writes.push({ as, said: content.conversation.entries.filter(({ kind }) => kind === "user").length });
+      await gate.before();
+      return await store.save(OWNER, { ...content, map: MAP }, as);
+    },
+  });
+  autosave.follow(one.saved);
+  const phase = () => autosave.getState().phase;
+  /** Past the wait after a change by hand, and what it wrote. */
+  const quiet = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    await autosave.settle();
+  };
+  const listed = async () => (await store.list(OWNER)).map((entry) => ("workspace" in entry ? entry.workspace : assert.fail(entry.error)));
+  return { autosave, store, records, writes, made, gate, phase, quiet, listed };
+}
+/** Until a turn just asked is on its way. */
+async function answering(one: ReturnType<typeof room>) {
+  while (!one.saved.getStatus().busy) await Promise.resolve();
+}
+const show = (one: ReturnType<typeof room>, visible: boolean) => one.session.act("setLayerVisibility", { layers: ["beats"], visible });
+
+test("a workspace is kept once something was asked, as each turn ends, failed or not, and once its user's hand rests, never while something is asked: in one record, whatever changes or fails as it is first written; what fails is tried again as asked or with the next change alone", async () => {
+  const one = room([{ says: "Hello." }, { says: "Again." }, { says: "More." }]);
+  const kept = keeping(one);
+  await show(one, false);
+  await kept.quiet();
+  assert.deepEqual([kept.writes, kept.phase(), kept.autosave.loses()], [[], "quiet", undefined], "nothing was asked");
+
+  // The first write fails; nothing is tried until asked, and then what comes as it is written is written after it.
+  kept.gate.before = async () => { throw new Error("no room"); };
+  const asking = one.runner.ask("hello");
+  await answering(one);
+  assert.deepEqual([kept.autosave.pending(), kept.autosave.loses()], [false, "answer"]);
+  await asking;
+  await kept.autosave.settle();
+  assert.deepEqual(kept.autosave.getState(), { phase: "failed", reason: "no room", unsent: false });
+  await kept.quiet();
+  await one.map.setViewpoint({ ...one.map.at, scale: 5000 });
+  await kept.quiet();
+  assert.deepEqual([kept.writes.length, kept.autosave.loses(), await kept.listed()], [1, "changes", []], "not by the clock, nor as the view moves");
+  let release = () => {};
+  kept.gate.before = () => new Promise<void>((resolve) => { release = resolve; });
+  kept.autosave.retry();
+  assert.equal(kept.phase(), "saving");
+  await show(one, true);
+  kept.autosave.retry();
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.equal(kept.writes.length, 2, "one at a time");
+  kept.gate.before = async () => {};
+  release();
+  await kept.quiet();
+  const [first] = await kept.listed();
+  assert.deepEqual([kept.writes.length, kept.made, (await kept.listed()).length], [3, [first!.id], 1], "one record, its address taken once");
+  assert.deepEqual([first!.title, first!.state.layers, kept.phase(), kept.autosave.loses()], ["hello", [], "saved", undefined]);
+
+  // Failed again, the next change tries it.
+  kept.gate.before = async () => { throw new Error("no room"); };
+  await show(one, false);
+  await kept.quiet();
+  assert.equal(kept.phase(), "failed");
+  kept.gate.before = async () => {};
+  await show(one, true);
+  await show(one, false);
+  await kept.quiet();
+  assert.equal(kept.writes.length, 5, "changes close together are one write");
+  // A change, then a turn: nothing is written until it ends, then all of it at once.
+  await show(one, true);
+  await one.runner.ask("again");
+  await kept.autosave.settle();
+  assert.deepEqual([kept.writes.length, kept.writes.at(-1)!.said, kept.phase()], [6, 2, "saved"]);
+  await kept.quiet();
+  assert.equal(kept.writes.length, 6);
+  // Failed, the next turn tries it too.
+  kept.gate.before = async () => { throw new Error("no room"); };
+  await show(one, false);
+  await kept.quiet();
+  kept.gate.before = async () => {};
+  await one.runner.ask("more");
+  await kept.autosave.settle();
+  assert.deepEqual([kept.phase(), (await kept.listed()).map(({ conversation }) => conversation.entries.length)], ["saved", [6]]);
+
+  // A first turn that fails is something asked all the same.
+  const failing = room([]);
+  const other = keeping(failing);
+  await failing.runner.ask("does it work?");
+  await other.autosave.settle();
+  assert.match(JSON.stringify(failing.runner.getState().entries), /The turn failed/);
+  assert.deepEqual((await other.listed()).map(({ title }) => title), ["does it work?"]);
+});
+
+test("a workspace opened is not written until something of it changes: not as its panels are asked again, the page fits its layout or it was not opened whole; what could not be put back is kept as it was", async () => {
+  const one = await made();
+  const records = memoryRecords();
+  const store = createWorkspaceStore(records.table);
+  const first = await store.save(OWNER, { ...one.saved.content(), map: MAP }, { title: "Station" });
+  assert.ok("saved" in first);
+  const before = structuredClone([...records.held]);
+
+  // Its layer refuses the filter it was saved with, so the panel asked inside it does not open either.
+  const two = room([], first.saved);
+  const { count } = two.map;
+  two.map.count = async (layerId, where, spatial) => { if (where === "Year = 2015") throw new Error("no field Year"); return await count(layerId, where, spatial); };
+  const kept = keeping(two, records, first.saved);
+  assert.equal(kept.phase(), "quiet");
+  await settled(two);
+  await kept.quiet();
+  two.map.moveView({ ...two.map.viewExtent(), xmin: -87.9 });
+  await settled(two);
+  const { layout } = two.workspace.getState();
+  assert.ok(layout && "split" in layout);
+  const shares = (share: number) => ({ ...layout, parts: layout.parts.map((part, index) => ({ ...part, share: index === 0 ? share : 100 - share })) });
+  two.workspace.arranged(shares(60), "page");
+  await kept.quiet();
+  assert.deepEqual([kept.phase(), kept.writes, [...records.held]], ["saved", [], before]);
+  // Fitted while a change of its user's is being written, it is that same layout still.
+  two.workspace.arranged(shares(40), "hand");
+  let release = () => {};
+  kept.gate.before = () => new Promise<void>((resolve) => { release = resolve; });
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  two.workspace.arranged(shares(45), "page");
+  release();
+  await kept.quiet();
+  assert.deepEqual([kept.phase(), kept.writes.length], ["saved", 1]);
+  const [written] = await kept.listed();
+  const kindOf = (record: WorkspaceRecord) => [record.panels.find(({ key }) => key === "typed"), record.state.filters];
+  assert.deepEqual([two.saved.getStatus().lost.length, kindOf(written!)], [2, kindOf(first.saved)]);
+
+  // One not opened whole is never written, whatever is done in it.
+  const now = structuredClone([...records.held]);
+  const [record] = await kept.listed();
+  const broken = room([{ says: "Hello." }], record);
+  broken.map.setVisible = () => { throw new Error("the map broke"); };
+  const never = keeping(broken, records, record);
+  await settled(broken);
+  await broken.runner.ask("hello");
+  never.autosave.retry();
+  await never.quiet();
+  assert.deepEqual([never.phase(), never.writes, [...records.held]], ["quiet", [], now]);
+});
+
+test("a workspace another tab changed or deleted is written no more, and goes on; kept apart it is a record of its own with what is here as that is chosen, once its answer is there, the other as it was; one only renamed elsewhere is no such thing, and keeps that name", async () => {
+  const one = room([{ says: "Hello." }, { says: "On." }, { says: "And on." }, { says: "Still." }]);
+  const kept = keeping(one);
+  await one.runner.ask("hello");
+  await kept.autosave.settle();
+  const [first] = await kept.listed();
+  await kept.store.rename(OWNER, first!.id, "Renamed elsewhere");
+  await show(one, false);
+  await kept.quiet();
+  assert.deepEqual([kept.phase(), kept.autosave.getState().record!.title, (await kept.listed()).map(({ title }) => title)], ["saved", "Renamed elsewhere", ["Renamed elsewhere"]]);
+
+  // Saved by another tab.
+  const [mine] = await kept.listed();
+  const { state, panels, closed, hand, conversation } = mine!;
+  const theirs = await kept.store.save(OWNER, { state, panels, closed, hand, conversation, map: MAP }, { id: mine!.id, savedAt: "any" });
+  assert.ok("saved" in theirs);
+  await one.runner.ask("go on");
+  await kept.autosave.settle();
+  const writes = kept.writes.length;
+  assert.deepEqual([kept.phase(), kept.autosave.getState().elsewhere, kept.autosave.loses()], ["elsewhere", "newer", "changes"]);
+  await one.runner.ask("and on");
+  await show(one, true);
+  await kept.quiet();
+  assert.deepEqual([kept.writes.length, kept.phase()], [writes, "elsewhere"], "used on, and not written");
+  assert.deepEqual(await kept.listed(), [theirs.saved]);
+  // What is here as it is chosen, not what comes as it is written.
+  let release = () => {};
+  kept.gate.before = () => new Promise<void>((resolve) => { release = resolve; });
+  kept.autosave.separate("Mine (copy)");
+  assert.equal(kept.phase(), "saving");
+  await show(one, false);
+  kept.gate.before = async () => {};
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const copy = (await kept.listed()).find(({ title }) => title === "Mine (copy)")!;
+  assert.deepEqual(copy.state.layers, []);
+  await kept.quiet();
+  assert.deepEqual([kept.made.at(-1), (await kept.listed()).map(({ title }) => title).sort(), kept.phase()], [copy.id, ["Mine (copy)", "Renamed elsewhere"], "saved"]);
+  assert.notDeepEqual((await kept.listed()).find(({ id }) => id === copy.id)!.state.layers, [], "goes on in the copy");
+  assert.deepEqual((await kept.store.get(OWNER, theirs.saved.id)), { id: theirs.saved.id, workspace: theirs.saved });
+
+  // Deleted by another tab; chosen while it answers, it waits for the answer.
+  await kept.store.remove(OWNER, copy.id);
+  await show(one, true);
+  await kept.quiet();
+  assert.equal(kept.autosave.getState().elsewhere, "deleted");
+  const asking = one.runner.ask("still there?");
+  await answering(one);
+  const before = kept.writes.length;
+  kept.autosave.separate("Mine (copy)");
+  assert.deepEqual([kept.writes.length, kept.phase()], [before, "saving"]);
+  await asking;
+  await kept.quiet();
+  const again = (await kept.listed()).find(({ title }) => title === "Mine (copy)")!;
+  assert.deepEqual([kept.writes.length, kept.phase(), again.conversation.entries.length, again.id !== copy.id], [before + 1, "saved", 8, true]);
 });
 
 /** Until what a draft asks of the map and the model has come. */

@@ -54,6 +54,8 @@ export interface SurfaceRenderer {
   ingest(messages: readonly AgentToRendererMessage[]): void;
   /** What its data model holds at `path`, where it can tell. */
   read?(path: string): unknown;
+  /** Told each time that is written, at `path` or under it, where it can tell. */
+  onWritten?(path: string, listener: () => void): () => void;
   dispose(): void;
 }
 

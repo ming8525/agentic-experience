@@ -1,7 +1,7 @@
 /**
  * Save as app: a workspace's open panels as a new app, which holds on another day, for another person and in another
  * conversation. Its author looks over what each panel is saved as (`runtime/agent/app-draft.ts`), with no builder, and may
- * have one changed for the app alone, looking at it before it is used; the workspace stays as it is, as unsaved as it was. The app opens in a tab of its own, so nothing here is left.
+ * have one changed for the app alone, looking at it before it is used; the workspace stays as it is. The app opens in a tab of its own, so nothing here is left.
  */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";

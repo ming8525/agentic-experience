@@ -1,14 +1,13 @@
-/** Naming a workspace, as it is first saved or renamed: a modal, so the page behind is inert and Esc cancels. */
+/** Renaming a workspace: a modal, so the page behind is inert and Esc cancels. */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_TITLE_CHARACTERS } from "@agentic-workspace/definition/app-definition.js";
 
-export function TitleDialog({ heading, title, action, children, onClose, onNamed }: {
+export function TitleDialog({ heading, title, action, onClose, onNamed }: {
   readonly heading: string;
   readonly title: string;
   /** What the button that names it says. */
   readonly action: string;
-  readonly children?: ReactNode;
   onClose(): void;
   /** Done once it settles with nothing; what it settles with is why it was not. */
   onNamed(title: string): Promise<string | undefined>;
@@ -37,7 +36,6 @@ export function TitleDialog({ heading, title, action, children, onClose, onNamed
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <h2 id="title-dialog-heading">{heading}</h2>
         <label>Title <input ref={field} type="text" value={name} maxLength={MAX_TITLE_CHARACTERS} onChange={(event) => setName(event.target.value)} /></label>
-        {children}
         {failed && <p className="dialogue-error" role="alert">{failed}</p>}
         <p className="title-dialog-actions">
           <button type="button" className="secondary-button" disabled={working} onClick={onClose}>Cancel</button>

@@ -5,7 +5,7 @@
  * not, so the sign-in is not re-read from storage.
  *
  * The address shown is held here, not read from the browser: the browser's Back changes its address before anyone can
- * be asked, and a page that would lose what it holds asks first (`useLeaveWarning`). Kept, the browser is sent back to
+ * be asked, and a page that would lose what it holds writes what it can, then asks (`useLeaveGuard`). Kept, the browser is sent back to
  * the entry it left, which each entry's place in the history (`history.state`) tells, and the page never sees the move.
  */
 
@@ -21,8 +21,22 @@ let shown = location.href;
 history.replaceState({ place }, "");
 
 const listeners = new Set<() => void>();
-/** What is lost by leaving the page shown, in words to ask with; null while nothing is. */
-let warning: string | null = null;
+
+/** What a page that keeps something does before it is left. */
+export interface LeaveGuard {
+  /** Something is still to be written, and can be: leaving waits for `settle`. */
+  pending(): boolean;
+  settle(): Promise<void>;
+  /** What is lost by leaving now, in words to ask with; null while nothing is. */
+  loses(): string | null;
+}
+let guard: LeaveGuard | null = null;
+/** The leaving asked for last: one asked for while it waits is the one done. */
+let leaving = 0;
+/** What waits for the browser to be back at the entry shown, which it left before the page could be asked. */
+let returned: (() => void)[] = [];
+/** The entry its user may go to, asked already. */
+let agreed: number | undefined;
 
 function placeOf(state: unknown): number | undefined {
   const value = (state as { place?: unknown } | null)?.place;
@@ -34,9 +48,16 @@ function show(): void {
   for (const listener of listeners) listener();
 }
 
-/** Whether the page shown may be left: asks its user where that loses something. */
-export function mayLeave(): boolean {
-  return warning === null || confirm(warning);
+function mayLeave(): boolean {
+  const words = guard?.loses() ?? null;
+  return words === null || confirm(words);
+}
+
+/** Leaves the page shown by `go`: once what it can still write is written, and its user is asked where it loses something. */
+export function leave(go: () => void): void {
+  const asked = ++leaving;
+  if (!guard?.pending()) { if (mayLeave()) go(); return; }
+  void guard.settle().then(() => { if (asked === leaving && mayLeave()) go(); });
 }
 
 window.addEventListener("popstate", (event) => {
@@ -48,8 +69,18 @@ window.addEventListener("popstate", (event) => {
     return show();
   }
   // Back where it was, a move its user took back.
-  if (to === place) return;
-  if (location.href !== shown && !mayLeave()) return history.go(place - to);
+  if (to === place) {
+    const waiting = returned;
+    returned = [];
+    return waiting.forEach((each) => each());
+  }
+  const may = agreed === to;
+  agreed = undefined;
+  if (!may && location.href !== shown) {
+    const back = place - to;
+    if (guard?.pending()) returned.push(() => leave(() => { agreed = to; history.go(-back); }));
+    if (returned.length > 0 || !mayLeave()) return history.go(back);
+  }
   place = to;
   show();
 });
@@ -73,13 +104,17 @@ export function useEntry(): number {
 
 /** Go to an app path, e.g. `/build?app=…`, asking first where that loses something; a `replace`, the page's own move, asks no one. */
 export function navigate(href: string, options: { readonly replace?: boolean } = {}): void {
-  if (options.replace) history.replaceState({ place }, "", withBase(href));
-  else {
-    if (!mayLeave()) return;
+  if (options.replace) {
+    // Amid Back, the browser is at another entry, which is not this page's to replace.
+    if (placeOf(history.state) !== place) { returned.push(() => navigate(href, options)); return; }
+    history.replaceState({ place }, "", withBase(href));
+    return show();
+  }
+  leave(() => {
     place += 1;
     history.pushState({ place }, "", withBase(href));
-  }
-  show();
+    show();
+  });
 }
 
 /**
@@ -94,18 +129,22 @@ export function followLink(event: MouseEvent<HTMLAnchorElement>): void {
 }
 
 /**
- * While `words` says what leaving the page loses, every way out asks first: a link, `navigate`, Back and Forward with
- * those words, a reload or closing the tab with the browser's own. One page at a time.
+ * While a page is shown with `next`, every way out of it goes through that: a link, `navigate`, Back and Forward and Sign out
+ * wait for what is being written and ask with its words; a reload or closing the tab, which waits for nothing, asks with the browser's
+ * own where something is not written yet. One page at a time.
  */
-export function useLeaveWarning(words: string | null): void {
+export function useLeaveGuard(next: LeaveGuard): void {
   useEffect(() => {
-    if (words === null) return;
-    warning = words;
-    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
+    guard = next;
+    const unload = (event: BeforeUnloadEvent) => {
+      if (!next.pending() && next.loses() === null) return;
+      void next.settle();
+      event.preventDefault();
+    };
     window.addEventListener("beforeunload", unload);
     return () => {
-      warning = null;
+      guard = null;
       window.removeEventListener("beforeunload", unload);
     };
-  }, [words]);
+  }, [next]);
 }

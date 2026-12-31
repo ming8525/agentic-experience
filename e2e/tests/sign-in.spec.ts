@@ -258,6 +258,9 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
   await page.getByRole("button", { name: "Send" }).click();
   const panel = page.locator('.workspace-panel[data-panel="cases"]');
   await expect(panel.getByText("HY290547")).toBeVisible();
+  // Saved, it has an address of its own.
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  const address = page.url();
 
   const opened = context.waitForEvent("page");
   await page.evaluate(() => {
@@ -281,7 +284,7 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
   await page.keyboard.press("Escape");
   await expect(again, "there is no going on without it").toBeVisible();
   await expect(other.getByRole("button", { name: /^Account: / })).toBeVisible();
-  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(APP);
+  expect(page.url()).toBe(address);
 
   await again.getByRole("button", { name: "Sign in to ArcGIS" }).click();
   await context.clock.runFor(1_000);

@@ -7,18 +7,27 @@
  * nowhere — no stub, no storage state, no trace, video or screenshot.
  */
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { SIGN_IN_MS, signIn } from "../support/live-builds.js";
 
 const SAMPLE = "6ff29945e7264bb8a07bf2f6668a0588";
 
 test.use({ headless: false });
 
-test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its conversation as it was, its button on what the panel shows then, a question about an earlier answer goes on from it, and it is kept until its user agrees to leave it", async ({ page }) => {
+/** Names the workspace once it is saved, so the run can find and delete it. */
+async function rename(page: Page, title: string): Promise<void> {
+  await expect(page).toHaveURL(/\/workspace\?id=\w+$/, { timeout: 60_000 });
+  await expect(page.locator(".workspace-save > [role]")).toHaveText("Saved", { timeout: 60_000 });
+  await page.locator(".workspace-title").click();
+  await page.getByRole("dialog").getByLabel("Title").fill(title);
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await expect(page.locator(".workspace-title")).toHaveText(title);
+}
+
+test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its conversation as it was, its button on what the panel shows then, a question about an earlier answer goes on from it, and saved, leaving it asks nothing", async ({ page }) => {
   // Each question the page asks, refused until said otherwise.
   const asked: string[] = [];
-  let leave = false;
-  page.on("dialog", (dialog) => { asked.push(dialog.type()); void (leave ? dialog.accept() : dialog.dismiss()); });
+  page.on("dialog", (dialog) => { asked.push(dialog.type()); void dialog.accept(); });
   // Where the map was asked for the extent of features: what a zoom goes to.
   const extents: string[] = [];
   page.on("request", (request) => {
@@ -86,23 +95,16 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   await expect(drawn.locator("canvas, svg").first()).toBeVisible({ timeout: 60_000 });
   const conversation = await chat();
 
-  const save = page.locator(".workspace-save > button");
-  await expect(save).toBeEnabled({ timeout: 60_000 });
-  await save.click();
-  await page.getByRole("dialog").getByLabel("Title").fill("Live smoke run");
-  let from = Date.now();
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
-  const saving = Date.now() - from;
+  const said = page.locator(".workspace-save > [role]");
+  await rename(page, "Live smoke run");
   const saved = page.url();
   const answered = modelRequests;
-  leave = true;
-  from = Date.now();
+  const from = Date.now();
   await page.reload();
   await expect(log.getByRole("separator")).toHaveText(/^Saved .*Earlier answers keep their original data; panels show current data\.$/, { timeout: 120_000 });
   const talked = Date.now() - from;
   await expect(zoom).toBeVisible({ timeout: 120_000 });
-  await expect(save).toBeEnabled({ timeout: 60_000 });
+  await expect(said).toHaveText("Saved", { timeout: 60_000 });
   const opened = Date.now() - from;
   await expect.poll(chat, { message: "the conversation is as it was", timeout: 30_000 }).toBe(conversation);
   // What it takes: the record's size, by part, and reading it back alone, past the page's load and the map's.
@@ -118,39 +120,26 @@ test("live: after signing in, a map is chosen on New workspace, a question about
     await workspaces.get({ portal: record.portal, username: record.username }, record.id);
     return { bytes: size(record), conversation: size(record.conversation), entries: size(record.conversation.entries), results: size(record.conversation.results), readMs: Math.round(performance.now() - start) };
   });
-  console.log(`record: ${JSON.stringify({ ...measured, savingMs: saving, conversationShownMs: talked, openedMs: opened })}`);
+  console.log(`record: ${JSON.stringify({ ...measured, conversationShownMs: talked, openedMs: opened })}`);
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
   expect((await panel.innerText()).replace(/\s+/g, " "), "asked again, the same map answers the same").toBe(shown);
   expect(await pressed(), "its button is on what the panel shows now").toBe(target);
   await expect(log.getByRole("alert")).toHaveCount(0);
   expect(modelRequests, "opening asks no model").toBe(answered);
 
-  // Refused, each way out leaves the workspace and its address as they were.
-  leave = false;
-  asked.length = 0;
+  // It goes on, and once it is saved leaving asks nothing.
   await composer.fill("In that chart of cases per type, which type was the most common? Answer in one sentence.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(log.locator(".chat-user")).toHaveCount(4);
   await expect(page.getByTestId("chat-pending")).toBeHidden({ timeout: 240_000 });
   await expect(log.getByRole("alert")).toHaveCount(0);
   console.log(`asked again: ${JSON.stringify((await log.locator(".chat-assistant").last().innerText()).slice(0, 400))}`);
-  const leaving = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" });
+  await expect(said).toHaveText("Saved", { timeout: 60_000 });
+  await expect(page).toHaveURL(saved);
   const finished = modelRequests;
-  const ways: [string, () => Promise<unknown>][] = [
-    ["confirm", () => leaving.click()],
-    ["confirm", () => page.evaluate(() => history.back())],
-    ["beforeunload", () => page.evaluate(() => location.reload())],
-  ];
-  for (const [index, [kind, go]] of ways.entries()) {
-    await go();
-    await expect.poll(() => asked.length).toBe(index + 1);
-    expect(asked.at(-1)).toBe(kind);
-    await expect(page).toHaveURL(saved);
-    await expect(log.locator(".chat-user")).toHaveCount(4);
-  }
-  leave = true;
-  await leaving.click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" }).click();
   await expect(choose).toBeVisible();
+  expect(asked).toEqual([]);
   // What the run saved goes with it.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
   const own = page.locator(".workspace-cards > li", { hasText: "Live smoke run" });
@@ -191,18 +180,14 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, s
   expect(looked.length, "the place was looked up").toBeGreaterThan(0);
   await expect(panel.getByText("No results.")).toHaveCount(0);
 
-  const save = page.locator(".workspace-save > button");
-  await expect(save).toBeEnabled({ timeout: 60_000 });
-  await save.click();
-  await page.getByRole("dialog").getByLabel("Title").fill("Live place run");
-  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  const said = page.locator(".workspace-save > [role]");
+  await rename(page, "Live place run");
   const before = { model: modelRequests, looked: looked.length };
   // The place's marker is drawn by the map, so it is looked at rather than checked.
   await page.waitForTimeout(8_000);
   await page.screenshot({ path: testInfo.outputPath("place-saved.png") });
   await page.reload();
-  await expect(save).toBeEnabled({ timeout: 120_000 });
+  await expect(said).toHaveText("Saved", { timeout: 120_000 });
   await page.waitForTimeout(8_000);
   await page.screenshot({ path: testInfo.outputPath("place-reopened.png") });
   console.log(`not put back: ${JSON.stringify(await page.locator(".workspace-lost").allTextContents())}`);

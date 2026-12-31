@@ -25,6 +25,8 @@ export interface AnswerSurface<T extends ComponentApi = ComponentApi> {
   ingest(messages: readonly AgentToRendererMessage[]): void;
   /** What its data model holds at `path`, such as what its user set and has not sent. */
   read(path: string): unknown;
+  /** Told each time what its data model holds at `path`, or under it, is written; nothing before a surface was created. */
+  onWritten(path: string, listener: () => void): () => void;
   /** The surface the messages created, once they have. */
   readonly surface: SurfaceModel<T> | undefined;
   dispose(): void;
@@ -50,6 +52,10 @@ export function createAnswerSurface<T extends ComponentApi>(catalog: Catalog<T>,
       }
     },
     read: (path) => [...processor.getSurfaces().values()][0]?.dataModel.get(path),
+    onWritten(path, listener) {
+      const subscription = [...processor.getSurfaces().values()][0]?.dataModel.subscribe(path, () => listener());
+      return () => subscription?.unsubscribe();
+    },
     get surface() {
       return [...processor.getSurfaces().values()][0];
     },

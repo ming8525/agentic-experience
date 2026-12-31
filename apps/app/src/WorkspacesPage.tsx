@@ -48,7 +48,7 @@ export function WorkspacesPage({ owner, connection }: { readonly owner: Workspac
       <section className="page-body a2ui-light">
         <p className="subtle">Saved in this browser by {username}. A workspace keeps its map, panels, layout and conversation.</p>
         {failed && <p className="dialogue-error" role="alert">{failed}</p>}
-        {listed?.length === 0 && <p className="subtle">None is saved yet. Start one from New workspace, and save it there.</p>}
+        {listed?.length === 0 && <p className="subtle">None yet. Start one from New workspace: it is kept here once you ask something.</p>}
         {listed && listed.length > 0 && (
           <WorkspaceCards
             connection={connection}
