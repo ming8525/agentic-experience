@@ -54,7 +54,7 @@ type Parse = (value: unknown) => WorkspaceRecord;
 function readWith(parse: Parse, owner: WorkspaceOwner, id: string, value: unknown): StoredWorkspace {
   try {
     const workspace = parse(value);
-    if (workspace.id !== id || workspace.portal !== owner.portal || workspace.username !== owner.username) throw new AppDefinitionError("The record is another workspace's or another account's.");
+    if (workspace.id !== id || workspace.portal !== owner.portal || workspace.username !== owner.username) throw new AppDefinitionError("The record is another chat's or another account's.");
     return { id, workspace };
   } catch (error) {
     return { id, error: error instanceof Error ? error.message : String(error) };
@@ -118,7 +118,7 @@ export function createWorkspaceStore(table: RecordTable, options: WorkspaceStore
       const next = checkWorkspaceTitle(title);
       await table.change(owner, id, (held) => {
         const found = held === undefined ? undefined : read(owner, id, held);
-        if (!found) throw new AppDefinitionError("The workspace is no longer here.");
+        if (!found) throw new AppDefinitionError("The chat is no longer here.");
         if ("error" in found) throw new AppDefinitionError(found.error);
         return { ...found.workspace, title: next };
       });

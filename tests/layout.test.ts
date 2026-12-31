@@ -124,7 +124,7 @@ test("a panel is set out off any side of the map or of a panel, or as a tab besi
   assert.deepEqual(resizedKeys(stacked, resizedPanel(stacked, "a", { height: 30 })), ["a", "b"]);
   assert.deepEqual(resizedKeys(stacked, resizedPanel(stacked, "a", { width: 30 })), [], "the column resized whole");
   assert.deepEqual(resizedKeys(stacked, { split: "column", parts: [{ split: "row", share: 70, parts: [{ map: true, share: 60 }, { tabs: ["b"], share: 40 }] }, { tabs: ["a"], share: 30 }] }), [], "b reshaped as a left");
-  assert.throws(() => resizedPanel({ split: "column", parts: [{ map: true, share: 65 }, { tabs: ["a"], share: 35 }] }, "a", { width: 30 }), /"a" already takes the workspace's whole width: no row sets it beside another part\./);
+  assert.throws(() => resizedPanel({ split: "column", parts: [{ map: true, share: 65 }, { tabs: ["a"], share: 35 }] }, "a", { width: 30 }), /"a" already takes the whole width: no row sets it beside another part\./);
 
   const room = createWorkspace<{ dispose(): void }>();
   const panel = (key: string, edge?: "bottom") => ({ key, title: key, surface: STILL, view: { dispose() {} }, from: key, surfaceId: key, boundAt: [], shows: [], ...(edge ? { edge } : {}) }) as Panel<{ dispose(): void }>;

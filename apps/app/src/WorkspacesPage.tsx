@@ -23,7 +23,7 @@ export function WorkspacesPage({ owner, connection }: { readonly owner: Workspac
       setListed(await store.list({ portal, username }));
       setFailed(undefined);
     } catch (error) {
-      setFailed(`The workspaces could not be read: ${reasonOf(error)}`);
+      setFailed(`The chats could not be read: ${reasonOf(error)}`);
     }
   }, [portal, username]);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -42,13 +42,13 @@ export function WorkspacesPage({ owner, connection }: { readonly owner: Workspac
     <main className="map-app">
       <header className="map-app-head">
         <a className="wordmark" href={addressOf("/")} onClick={followLink}><BrandMark />Agentic Experience</a>
-        <span className="stage-label">Workspaces</span>
+        <span className="stage-label">Chats</span>
         <ConnectionBadge connection={connection} />
       </header>
       <section className="page-body a2ui-light">
-        <p className="subtle">Saved in this browser by {username}. A workspace keeps its map, panels, layout and conversation.</p>
+        <p className="subtle">Saved in this browser by {username}. A chat keeps its map, panels, layout and conversation.</p>
         {failed && <p className="dialogue-error" role="alert">{failed}</p>}
-        {listed?.length === 0 && <p className="subtle">None yet. Start one from New workspace: it is kept here once you ask something.</p>}
+        {listed?.length === 0 && <p className="subtle">None yet. Start one from New chat: it is kept here once you ask something.</p>}
         {listed && listed.length > 0 && (
           <WorkspaceCards
             connection={connection}
@@ -69,7 +69,7 @@ export function WorkspacesPage({ owner, connection }: { readonly owner: Workspac
       </section>
       {renaming && (
         <TitleDialog
-          heading="Rename the workspace" title={renaming.title} action="Rename" onClose={() => setRenaming(undefined)}
+          heading="Rename the chat" title={renaming.title} action="Rename" onClose={() => setRenaming(undefined)}
           onNamed={async (title) => {
             try {
               await store.rename(owner, renaming.id, title);

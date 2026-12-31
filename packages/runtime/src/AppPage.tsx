@@ -292,7 +292,7 @@ function AppConversation({ shown, runner, connection, review, onAsked, onShow }:
         // and shows the panel on its key, folded in a dock or a launcher as it may be, or opens it again once closed.
         const placed = shown.placedAs(surface.id);
         return placed ? <button type="button" className="chat-placed" disabled={!!opening} title={`Show ${placed.title}`} onClick={() => { void runner?.show(placed.key); onShow(); }}>
-          Placed in the workspace: <strong>{placed.title}</strong>
+          Placed beside the map: <strong>{placed.title}</strong>
         </button> : null;
       }}
       composerTools={<ModelPicker connection={connection} />}
@@ -545,16 +545,16 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
       </div>} />
       {/* Closed, a tab on the app's right edge opens it again, clear of the map's own controls. */}
       {talks && !shown && (
-        <button type="button" className="map-app-chat-open a2ui-light" aria-expanded={false} aria-controls={chatId} aria-label="Open the app's chat" title="Open the app's chat" onClick={() => setShown(true)}>
+        <button type="button" className="map-app-chat-open a2ui-light" aria-expanded={false} aria-controls={chatId} aria-label="Open the conversation" title="Open the conversation" onClick={() => setShown(true)}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" /></svg>
-          <span>Chat</span>
+          <span>Conversation</span>
         </button>
       )}
       {/* Hidden rather than unmounted, so a conversation survives being put away. */}
-      <aside ref={chat} id={chatId} className="map-app-chat" aria-label="The app's chat" hidden={collapsed}>
+      <aside ref={chat} id={chatId} className="map-app-chat" aria-label="Conversation" hidden={collapsed}>
         {talks && <div className="map-app-chat-head a2ui-light">
-          <span>Chat</span>
-          <button type="button" className="shell-icon-button" aria-expanded={true} aria-controls={chatId} aria-label="Close the app's chat" title="Close the app's chat" onClick={() => setShown(false)}>
+          <span>Conversation</span>
+          <button type="button" className="shell-icon-button" aria-expanded={true} aria-controls={chatId} aria-label="Close the conversation" title="Close the conversation" onClick={() => setShown(false)}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </button>
         </div>}

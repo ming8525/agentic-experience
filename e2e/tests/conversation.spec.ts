@@ -6,16 +6,17 @@
  */
 
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
 import { serviceFailures, watchOutages } from "../support/live-builds.js";
+import { expect, test } from "../support/test.js";
 import { MODEL_URL, seedCredential, stub, STUB_TOKEN, THUMBNAIL_URL, toolOutputs, type Step, type StubOptions, type Stubs } from "../support/stubs.js";
 
 async function openMap(page: Page, options: StubOptions, catalogs?: string): Promise<Stubs> {
   const stubs = await stub(page, options);
   await seedCredential(page);
-  await page.goto(`/workspace?webmap=${ITEM_ID}${catalogs ? `&catalogs=${catalogs}` : ""}`);
+  await page.goto(`/chat?webmap=${ITEM_ID}${catalogs ? `&catalogs=${catalogs}` : ""}`);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
   return stubs;
 }
@@ -352,7 +353,7 @@ test("a layer that lacks a capability every tool needs stops the map, saying wha
     layer: (layer) => ({ ...layer, supportsStatistics: false, advancedQueryCapabilities: { ...layer.advancedQueryCapabilities, supportsStatistics: false } }),
   });
   await seedCredential(page);
-  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await page.goto(`/chat?webmap=${ITEM_ID}`);
 
   await expect(page.getByRole("alert").filter({ hasText: "The map did not load" })).toHaveText(/The map did not load: this map cannot be used: "ChicagoCr" does not support statistics\./);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toHaveCount(0);
@@ -531,11 +532,11 @@ test("a surface the model places moves to a workspace panel where it asked, and 
   await expect(tab).toBeVisible();
   // An answer is in one place: the chat keeps its sentence and names the panel.
   const answer = page.locator(".chat-assistant", { hasText: "Cases per type, charted." });
-  await expect(answer.locator(".chat-placed")).toHaveText("Placed in the workspace: Cases per type");
+  await expect(answer.locator(".chat-placed")).toHaveText("Placed beside the map: Cases per type");
   await expect(page.locator(`[data-surface="${SURFACE_ID}"]`)).toHaveCount(0);
   // A plain panel's tab shows, drags and closes it.
   await expect(tab.getByRole("button", { name: "Close tab" })).toHaveCount(1);
-  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("The workspace beside the map has no panels.");
+  expect(JSON.stringify(stubs.modelRequests[0]!.body.input)).toContain("No panels are open beside the map.");
   // Where the model asked: left of the map, with the share it gave.
   const [left, beside] = [(await panel.boundingBox())!, (await page.locator(".map-app-map").boundingBox())!];
   expect(left.x + left.width).toBeLessThanOrEqual(beside.x + 1);
@@ -611,8 +612,8 @@ test("a turn changes a panel's query: the panel shows the new answer, and both a
   await expect(page.locator(".dv-tab", { hasText: "With an arrest" })).toBeVisible();
   const first = page.locator(".chat-assistant", { hasText: "Cases per type." });
   await expect(first.locator('[data-surface="turn-1"]')).toHaveCount(0);
-  await expect(first.locator(".chat-placed")).toHaveText("Placed in the workspace: Cases per type");
-  await expect(second.locator(".chat-placed")).toHaveText("Placed in the workspace: With an arrest");
+  await expect(first.locator(".chat-placed")).toHaveText("Placed beside the map: Cases per type");
+  await expect(second.locator(".chat-placed")).toHaveText("Placed beside the map: With an arrest");
   expect(stubs.modelRequests).toHaveLength(3);
   expect(stubs.aborted, "nothing went unanswered").toEqual([]);
 });
@@ -692,7 +693,7 @@ test("a chart placed to refresh on the filter is asked again and redrawn in its 
   await page.screenshot({ path: testInfo.outputPath("filters-1100x900.png") });
   expect(await clear()).toBe(true);
   await page.setViewportSize({ width: 700, height: 900 });
-  await page.getByRole("button", { name: "Close the app's chat" }).click();
+  await page.getByRole("button", { name: "Close the conversation" }).click();
   await expect.poll(clear).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("filters-700x900.png") });
 
@@ -931,7 +932,7 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
   const here = page.locator(".chat-assistant", { hasText: "The cases, here." });
   await expect(here.getByText("HY288269")).toHaveCount(0);
   await expect(page.locator('.workspace-panel[data-panel="here"]').getByRole("checkbox")).toHaveCount(6);
-  const chat = page.getByRole("complementary", { name: "The app's chat" });
+  const chat = page.getByRole("complementary", { name: "Conversation" });
   // All of the page but its navigation.
   expect((await page.locator(".workspace").boundingBox())!.width).toBe(800 - 48);
   expect((await chat.boundingBox())!.x).toBe(800 - 440);
@@ -942,9 +943,9 @@ test("a row's checkbox in a panel is the map's selection: checked while its feat
   const atPanel = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".workspace-panel")?.getAttribute("data-panel"), { x: shownAt.x + shownAt.width / 2, y: shownAt.y + 20 });
   expect(atPanel).toBe("here");
   // The panel's answer, placed, is said to be so, and is not drawn in the chat.
-  await page.getByRole("button", { name: "Open the app's chat" }).click();
+  await page.getByRole("button", { name: "Open the conversation" }).click();
   const first = page.locator(".chat-assistant", { hasText: "The cases." }).first();
-  await expect(first.locator(".chat-placed")).toHaveText("Placed in the workspace: Cases");
+  await expect(first.locator(".chat-placed")).toHaveText("Placed beside the map: Cases");
   await expect(first.getByText("HY288269")).toHaveCount(0);
 });
 
@@ -1131,7 +1132,7 @@ test("a panel's AttributeInput and Run ask its query again with the value the us
   await expect(launched).toHaveCount(0);
   await page.locator(".chat-assistant", { hasText: "Pick a type here." }).locator(".chat-placed").click();
   await expect(launched.getByRole("combobox", { name: "Type" })).toBeVisible();
-  await expect(page.getByRole("complementary", { name: "The app's chat" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Conversation" })).toBeVisible();
   await page.getByRole("button", { name: "Fold Pick a type" }).click();
 
   // A shape drawn by hand: Draw starts it, a drag on the map draws it, and Run asks within it, without the model.
@@ -1312,7 +1313,7 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
 });
 
-test("the home page and New workspace each start a workspace on a map with no model call, offering questions made from it; while it is answered, every way out of the workspace asks first, and refused, all of it stays; not started, or once it is saved, none does", async ({ page }) => {
+test("the home page and New chat each start a workspace on a map with no model call, offering questions made from it; while it is answered, every way out of the workspace asks first, and refused, all of it stays; not started, or once it is saved, none does", async ({ page }) => {
   const symbol = { type: "esriSMS", style: "esriSMSCircle", color: [200, 30, 30, 255], size: 6 };
   const stubs = await stub(page, {
     model: [{ say: "Theft is the most common." }], modelDelayMs: 8_000,
@@ -1325,12 +1326,12 @@ test("the home page and New workspace each start a workspace on a map with no mo
   const nav = page.getByRole("navigation", { name: "Main" });
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   const home = page.getByRole("heading", { name: "Ask your map anything" });
-  const picker = page.getByRole("dialog", { name: "New workspace: choose a web map" });
-  const here = /\/workspace\?webmap=[0-9a-f]{32}$/;
+  const picker = page.getByRole("dialog", { name: "New chat: choose a web map" });
+  const here = /\/chat\?webmap=[0-9a-f]{32}$/;
 
-  await page.goto("/workspace");
+  await page.goto("/chat");
   await expect(page, "no map, no workspace").toHaveURL(/:\d+\/$/);
-  await expect(page.getByRole("heading", { name: "Recent workspaces" }), "none is saved").toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Recent chats" }), "none is saved").toHaveCount(0);
   await expect(page.locator(".map-card")).toHaveCount(2);
   await page.getByRole("button", { name: "Browse all maps" }).click();
   await expect(picker.locator(".map-card")).toHaveCount(2);
@@ -1375,7 +1376,7 @@ test("the home page and New workspace each start a workspace on a map with no mo
   };
   await page.evaluate(() => history.back());
   await stays(2, "confirm");
-  await nav.getByRole("button", { name: "New workspace" }).click();
+  await nav.getByRole("button", { name: "New chat" }).click();
   await picker.locator(".map-card").first().click();
   await stays(3, "confirm");
   await page.getByRole("button", { name: "Account: stub_user" }).click();
@@ -1387,7 +1388,7 @@ test("the home page and New workspace each start a workspace on a map with no mo
   // Answered, it is saved under an address of its own, and nothing asks: Back goes where it was going.
   await expect(page.getByText("Theft is the most common.")).toBeVisible();
   await expect(saidOf(page)).toHaveText("Saved");
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(page).toHaveURL(/\/chat\?id=\w+$/);
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL(new RegExp(`webmap=${ITEM_ID}$`));
   await expect(composer).toBeEnabled();
@@ -1395,7 +1396,7 @@ test("the home page and New workspace each start a workspace on a map with no mo
   await nav.getByRole("link", { name: "Apps" }).click();
   await expect(page.getByText("No apps are saved in this browser yet.", { exact: false })).toBeVisible();
   await nav.getByRole("link", { name: "Home" }).click();
-  await expect(page.getByRole("region", { name: "Recent workspaces" }).locator(".map-card")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Recent chats" }).locator(".map-card")).toHaveCount(1);
   expect(asked).toHaveLength(5);
   expect(stubs.modelRequests).toHaveLength(1);
 });
@@ -1422,7 +1423,7 @@ test("a workspace is saved as its first question is answered, under an address o
   await ask(page, "Let me pick a type.");
   await expect(panel.getByText("HY290547")).toBeVisible();
   await expect(said).toHaveText("Saved");
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(page).toHaveURL(/\/chat\?id=\w+$/);
   await expect(page.locator(".chat-user"), "the page is the same").toHaveText("Let me pick a type.");
   await expect(page.locator(".workspace-title"), "its first question").toHaveText("Let me pick a type.");
   const address = page.url();
@@ -1449,7 +1450,7 @@ test("a workspace is saved as its first question is answered, under an address o
 
   await expect(said).toHaveText("Saved, except inputs not run");
   await page.locator(".workspace-title").click();
-  await page.getByRole("dialog", { name: "Rename the workspace" }).getByLabel("Title").fill("By the station");
+  await page.getByRole("dialog", { name: "Rename the chat" }).getByLabel("Title").fill("By the station");
   await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
   await expect(page.locator(".workspace-title")).toHaveText("By the station");
   // What is kept: nothing a panel showed and no credential; a place as it was found.
@@ -1481,7 +1482,7 @@ test("a workspace is saved as its first question is answered, under an address o
   await expect(page.locator(".workspace-lost")).toHaveCount(0);
   // Renamed from its title, at once, and nothing else of it is written.
   await page.locator(".workspace-title").click();
-  await page.getByRole("dialog", { name: "Rename the workspace" }).getByLabel("Title").fill("Near the station");
+  await page.getByRole("dialog", { name: "Rename the chat" }).getByLabel("Title").fill("Near the station");
   await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
   await expect(page.locator(".workspace-title")).toHaveText("Near the station");
   // Its button is on what the panel shows now.
@@ -1503,7 +1504,7 @@ test("a workspace is saved as its first question is answered, under an address o
   await held.getByRole("button", { name: /^Clear the filter/ }).click();
   await expect(held).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Main" });
-  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await nav.getByRole("link", { name: "Chats" }).click();
   const listed = page.locator(".workspace-cards > li");
   await expect(listed).toHaveCount(1);
   expect(dialogs, "nothing lost, nothing asked").toEqual([]);
@@ -1514,15 +1515,15 @@ test("a workspace is saved as its first question is answered, under an address o
   await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
   // The home page has it too, and opens it.
   await nav.getByRole("link", { name: "Home" }).click();
-  await page.getByRole("region", { name: "Recent workspaces" }).getByRole("link", { name: "Batteries" }).click();
+  await page.getByRole("region", { name: "Recent chats" }).getByRole("link", { name: "Batteries" }).click();
   await expect(panel.getByText("HY290547")).toBeVisible();
   await expect(held).toHaveCount(0);
 
-  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await nav.getByRole("link", { name: "Chats" }).click();
   await listed.getByRole("button", { name: "Delete" }).click();
   await expect(listed).toHaveCount(0);
   await page.goto(address.replace("http://127.0.0.1:5186", ""));
-  await expect(page.getByRole("heading", { name: "No such workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No such chat" })).toBeVisible();
   expect(stubs.modelRequests).toHaveLength(models);
 });
 
@@ -1587,12 +1588,12 @@ test("a conversation saved is there again after a reload: its answers as they we
   const pressed = stubs.queries.length;
   await answer.getByRole("button", { name: "Locate HY288269" }).click();
   await expect.poll(() => stubs.queries.slice(pressed).some((params) => params.get("objectIds") === "2")).toBe(true);
-  await page.getByRole("button", { name: "Placed in the workspace: Types closed" }).click();
+  await page.getByRole("button", { name: "Placed beside the map: Types closed" }).click();
   await expect(panel("closed")).toContainText("ROBBERY: 51,234");
   await ask(page, "What are these?");
   await expect(page.getByText("They are robberies.")).toBeVisible();
   const told = JSON.stringify(stubs.modelRequests.at(-1)!.body.input);
-  for (const each of ["Here are the cases.", "ran before this workspace was opened again", "Cases per type, closed"]) expect(told).toContain(each);
+  for (const each of ["Here are the cases.", "ran before this conversation was opened again", "Cases per type, closed"]) expect(told).toContain(each);
   await expect(said).toHaveText("Saved");
 
   // No room left: not saved, and said, leaving asks, and what was saved is as it was; tried again, it is.
@@ -1666,7 +1667,7 @@ test("a workspace opened again shows its conversation before its map, to read al
   const answer = page.locator('[data-surface="turn-1"]');
   const divider = page.getByRole("separator").filter({ hasText: "Saved" });
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
-  const placed = page.getByRole("button", { name: "Placed in the workspace: Types" });
+  const placed = page.getByRole("button", { name: "Placed beside the map: Types" });
   const said = saidOf(page);
   const quotes = page.getByRole("button", { name: "Quote this answer" });
   const locate = answer.locator('.a2ui-icon-button[aria-label="Locate HY288269"]').first();
@@ -1685,7 +1686,7 @@ test("a workspace opened again shows its conversation before its map, to read al
   await expect(page.getByTestId("chat-pending")).toHaveCount(0);
   await expect(placed).toBeDisabled();
   for (const quote of await quotes.all()) await expect(quote).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Save as app" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save as app" }), "not while it opens").toHaveCount(0);
   await expect(said).toHaveText("");
   await expect(locate).toHaveAttribute("inert");
   await expect(more).toHaveAttribute("inert");
@@ -1765,7 +1766,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await expect(divider).toHaveCount(1);
   await expect(composer).toBeDisabled();
   await expect(said).toHaveText("");
-  await expect(page.getByRole("button", { name: "Save as app" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save as app" }), "not while it opens").toHaveCount(0);
   await chart.evaluate((element) => { (window as unknown as { chart: Element }).chart = element; });
   map.does("goes");
   await failed.getByRole("button", { name: "Retry" }).click();
@@ -1782,7 +1783,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await page.reload();
   await expect(chart).toBeAttached();
   const models = stubs.modelRequests.length;
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click();
   await expect(page.locator(".workspace-cards > li")).toHaveCount(1);
   await expect(page.getByTestId("chat-log")).toHaveCount(0);
   map.letGo();
@@ -1799,7 +1800,7 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   expect(Math.abs((await first.boundingBox())!.y - top)).toBeLessThan(2);
 
   map.does("goes");
-  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await page.goto(`/chat?webmap=${ITEM_ID}`);
   await expect(composer).toBeEnabled();
   await expect(page.locator(".chat-user")).toHaveCount(0);
   await expect(divider).toHaveCount(0);
@@ -1895,7 +1896,7 @@ test("a workspace opened and only looked at is not written and stays where it is
   await page.waitForTimeout(1_200);
   await expect(said).toHaveText("Saved");
   const older = page.url();
-  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await page.goto(`/chat?webmap=${ITEM_ID}`);
   await ask(page, "A newer one");
   await expect(page.getByText("Newer.")).toBeVisible();
   await expect(said).toHaveText("Saved");
@@ -1917,7 +1918,7 @@ test("a workspace opened and only looked at is not written and stays where it is
   await expect(said).toHaveText("Saved");
   expect(JSON.stringify(await recordsOf(page))).toBe(before);
   const titles = page.locator(".workspace-cards .map-card-title");
-  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await nav.getByRole("link", { name: "Chats" }).click();
   await expect(titles).toHaveText(["A newer one", "What is there?"]);
 
   await titles.last().click();
@@ -1926,7 +1927,7 @@ test("a workspace opened and only looked at is not written and stays where it is
   const box = (await map.boundingBox())!;
   await page.locator(".dv-tab", { hasText: "All cases" }).dragTo(map, { targetPosition: { x: box.width / 2, y: box.height - 8 } });
   await expect.poll(async () => (await panel("all").boundingBox())!.y).toBeGreaterThan(box.y + box.height / 2);
-  await nav.getByRole("link", { name: "Workspaces" }).click();
+  await nav.getByRole("link", { name: "Chats" }).click();
   await expect(titles).toHaveText(["What is there?", "A newer one"]);
 });
 
@@ -1956,7 +1957,7 @@ test("a workspace only looked at since it was saved is opened as it was left, ho
   await page.waitForTimeout(1_200);
   await expect(saidOf(page)).toHaveText("Saved");
   const address = page.url();
-  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await page.goto(`/chat?webmap=${ITEM_ID}`);
   await ask(page, "A newer one");
   await expect(page.getByText("Newer.")).toBeVisible();
   await expect(saidOf(page)).toHaveText("Saved");
@@ -2031,7 +2032,7 @@ test("a workspace only looked at since it was saved is opened as it was left, ho
   let left = { folded: true, launched: false, shown: "first" };
   let middle = await look(page, left);
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["Saved"]);
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click();
   const titles = page.locator(".workspace-cards .map-card-title");
   await expect(titles).toHaveText(["A newer one", "dock"]);
   let before = middles().length;
@@ -2173,10 +2174,10 @@ test("Back pressed as a workspace is first being saved waits for it and asks not
     } as typeof transaction;
   });
   await ask(page, "Keep this");
-  await expect(page.getByRole("region", { name: "Recent workspaces" }).getByRole("link", { name: "Keep this" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Recent chats" }).getByRole("link", { name: "Keep this" })).toBeVisible();
   expect(await recordsOf(page)).toHaveLength(1);
   await page.goForward();
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(page).toHaveURL(/\/chat\?id=\w+$/);
   await expect(page.locator(".chat-user")).toHaveText("Keep this");
   await expect(saidOf(page)).toHaveText("Saved");
   expect(dialogs).toEqual([]);
@@ -2246,8 +2247,8 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
     statistics: (params) => (params.get("where") === "Year = 2015" ? [{ Primary_Ty: "ROBBERY", count: 3 }, { Primary_Ty: "BATTERY", count: 2 }] : [{ Primary_Ty: "ROBBERY", count: 77 }]),
   });
   const saveAs = page.getByRole("button", { name: "Save as app" });
-  await expect(saveAs).toBeDisabled();
-  await expect(saveAs).toHaveAttribute("title", /an app is made of the open panels/);
+  await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled();
+  await expect(saveAs, "no panel is open").toHaveCount(0);
   const types = (of: Page) => of.locator('.workspace-panel[data-panel="types"]');
   const cases = (of: Page) => of.locator('.workspace-panel[data-panel="cases"]');
   await ask(page, "Count the 2015 cases by type.");
@@ -2302,6 +2303,24 @@ test("a workspace's open panels are saved as a new app with no builder: its filt
   expect(stubs.modelRequests, "opening asks no model").toHaveLength(models);
   await expect(page.locator(".chat-user"), "the workspace is as it was, unasked").toHaveCount(2);
   expect(dialogs).toEqual([]);
+
+  // Offered only while a panel is open; what was made of them stays said. The card counts those open.
+  const home = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home" });
+  const recent = page.getByRole("region", { name: "Recent chats" }).locator(".map-card");
+  const close = (title: string) => page.locator(".dv-tab", { hasText: title }).getByRole("button", { name: "Close tab" }).click();
+  await close("Cases by type");
+  await expect(types(page)).toHaveCount(0);
+  await expect(saveAs).toBeEnabled();
+  await home.click();
+  await expect(recent).toContainText(/1 panel · Saved /);
+  await recent.click();
+  await expect(cases(page).getByText("HY290547")).toBeVisible();
+  await expect(saveAs).toBeEnabled();
+  await close("All cases");
+  await expect(saveAs).toHaveCount(0);
+  await home.click();
+  await expect(recent).toContainText("Saved ");
+  await expect(recent).not.toContainText("panel");
 });
 
 test("a panel that cannot be saved is fixed for the app, and another's condition given to its users, each shown before it is used; closing with either asks first; the workspace's own panels stay; the app opens on the same numbers, and another value picked there shows its own, with no model", async ({ page }) => {
@@ -2925,10 +2944,10 @@ test("docks at the app's edges run its full height, the left at its far left and
   }
 
   // The app's chat, open on its own page, closes: the right dock is then at the screen's edge; opened, the chat is back.
-  await page.getByRole("button", { name: "Close the app's chat" }).click();
+  await page.getByRole("button", { name: "Close the conversation" }).click();
   await expect(page.locator(".map-app-chat")).toBeHidden();
   await expect.poll(async () => { const now = await box(right); return Math.round(now.x + now.width); }).toBe(Math.round(body.x + body.width));
-  await page.getByRole("button", { name: "Open the app's chat" }).click();
+  await page.getByRole("button", { name: "Open the conversation" }).click();
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeVisible();
 });
 
@@ -3523,10 +3542,11 @@ test("the builder's shell: Live puts the builder's chat away for the app's, whic
 
   // Design, then Live: the builder's chat put away, the app's open in a new conversation.
   const live = page.getByRole("button", { name: "Live", exact: true });
-  const builder = page.locator(".builder-conversation"), appChat = page.getByRole("complementary", { name: "The app's chat" });
+  const builder = page.locator(".builder-conversation"), appChat = page.getByRole("complementary", { name: "Conversation" });
   await expect(live).toHaveAttribute("aria-pressed", "false");
   await expect(builder).toBeVisible();
   await expect(appChat).toBeHidden();
+  await expect(page.getByRole("region", { name: "Build the app" }), "named apart from the app's own").toBeVisible();
   await live.click();
   await expect(live).toHaveAttribute("aria-pressed", "true");
   await expect(builder).toBeHidden();
@@ -3535,9 +3555,9 @@ test("the builder's shell: Live puts the builder's chat away for the app's, whic
   await ask.fill("Which type is most common?"); await ask.press("Enter");
   await expect(appChat.getByText("Battery is the most common.")).toBeVisible();
   // Closed, it keeps its conversation.
-  await appChat.getByRole("button", { name: "Close the app's chat" }).click();
+  await appChat.getByRole("button", { name: "Close the conversation" }).click();
   await expect(appChat).toBeHidden();
-  await page.getByRole("button", { name: "Open the app's chat" }).click();
+  await page.getByRole("button", { name: "Open the conversation" }).click();
   await expect(appChat.getByText("Battery is the most common.")).toBeVisible();
 
   // Referenced, the answer goes back to Design and the builder's composer.

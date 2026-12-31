@@ -1,4 +1,4 @@
-/** Saved workspaces as cards, each on its map's thumbnail, which the record does not hold: the portal is asked for all of them at once, and one it does not give is drawn without. */
+/** Saved workspaces as cards, each with how many panels are open in it, on its map's thumbnail, which the record does not hold: the portal is asked for all of them at once, and one it does not give is drawn without. */
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { WorkspaceRecord } from "@agentic-workspace/definition/workspace-record.js";
@@ -7,7 +7,9 @@ import { addressOf, followLink } from "@agentic-workspace/web/navigation.js";
 import { Thumbnail } from "@agentic-workspace/web/portal/MapPicker.js";
 import { webMapsById, type WebMapSummary } from "@agentic-workspace/web/portal/web-maps.js";
 
-type Named = Pick<WorkspaceRecord, "id" | "title" | "savedAt" | "map">;
+type Named = Pick<WorkspaceRecord, "id" | "title" | "savedAt" | "map" | "panels">;
+
+const panelCount = (open: number): string => (open === 0 ? "" : `${open} ${open === 1 ? "panel" : "panels"} · `);
 
 export function WorkspaceCards({ connection, workspaces, actions, children }: {
   readonly connection: ModelConnection;
@@ -34,11 +36,11 @@ export function WorkspaceCards({ connection, workspaces, actions, children }: {
         const map = maps.get(workspace.map.itemId);
         return (
           <li key={workspace.id}>
-            <a className="map-card" href={addressOf(`/workspace?id=${workspace.id}`)} onClick={followLink}>
+            <a className="map-card" href={addressOf(`/chat?id=${workspace.id}`)} onClick={followLink}>
               <Thumbnail connection={connection} map={map ?? { id: workspace.map.itemId }} />
               <span className="map-card-title">{workspace.title}</span>
               <span className="map-card-meta">{map?.title}</span>
-              <span className="map-card-meta">Saved {new Date(workspace.savedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+              <span className="map-card-meta">{panelCount(workspace.panels.length)}Saved {new Date(workspace.savedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
             </a>
             {actions && <span className="apps-actions">{actions(workspace)}</span>}
           </li>

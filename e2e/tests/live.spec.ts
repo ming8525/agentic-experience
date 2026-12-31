@@ -16,7 +16,7 @@ test.use({ headless: false });
 
 /** Names the workspace once it is saved, so the run can find and delete it. */
 async function rename(page: Page, title: string): Promise<void> {
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/, { timeout: 60_000 });
+  await expect(page).toHaveURL(/\/chat\?id=\w+$/, { timeout: 60_000 });
   await expect(page.locator(".workspace-save > [role]")).toHaveText("Saved", { timeout: 60_000 });
   await page.locator(".workspace-title").click();
   await page.getByRole("dialog").getByLabel("Title").fill(title);
@@ -24,7 +24,7 @@ async function rename(page: Page, title: string): Promise<void> {
   await expect(page.locator(".workspace-title")).toHaveText(title);
 }
 
-test("live: after signing in, a map is chosen on New workspace, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its conversation as it was, its button on what the panel shows then, a question about an earlier answer goes on from it, and saved, leaving it asks nothing", async ({ page }) => {
+test("live: after signing in, a map is chosen on New chat, a question about it is answered from a query, a panel's button zooms to all it shows, the workspace is saved and opened again with no model, its conversation as it was, its button on what the panel shows then, a question about an earlier answer goes on from it, and saved, leaving it asks nothing", async ({ page }) => {
   // Each question the page asks, refused until said otherwise.
   const asked: string[] = [];
   page.on("dialog", (dialog) => { asked.push(dialog.type()); void dialog.accept(); });
@@ -141,7 +141,7 @@ test("live: after signing in, a map is chosen on New workspace, a question about
   await expect(choose).toBeVisible();
   expect(asked).toEqual([]);
   // What the run saved goes with it.
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click();
   const own = page.locator(".workspace-cards > li", { hasText: "Live smoke run" });
   await own.getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
@@ -161,7 +161,7 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, s
   });
   page.on("dialog", (dialog) => void dialog.accept());
 
-  await page.goto(`/workspace?webmap=${SAMPLE}`);
+  await page.goto(`/chat?webmap=${SAMPLE}`);
   await signIn(page);
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });
@@ -198,7 +198,7 @@ test("live: a panel of what is within 1 km of a place, saved and opened again, s
   await expect(log.getByRole("alert")).toHaveCount(0);
   expect(modelRequests, "opening asks no model").toBe(before.model);
 
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click();
   const own = page.locator(".workspace-cards > li", { hasText: "Live place run" });
   await own.getByRole("button", { name: "Delete" }).click();
   await expect(own).toHaveCount(0);
@@ -209,7 +209,7 @@ test("live: a workspace's panels, one asked inside a map filter, are saved as a 
   let modelRequests = 0;
   page.context().on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/responses")) modelRequests += 1; });
   page.on("dialog", (dialog) => void dialog.accept());
-  await page.goto(`/workspace?webmap=${SAMPLE}`);
+  await page.goto(`/chat?webmap=${SAMPLE}`);
   await signIn(page);
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });
@@ -281,7 +281,7 @@ test("live: a panel near a place is fixed for the app, its users drawing the pla
   let modelRequests = 0;
   page.context().on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/responses")) modelRequests += 1; });
   page.on("dialog", (dialog) => void dialog.accept());
-  await page.goto(`/workspace?webmap=${SAMPLE}`);
+  await page.goto(`/chat?webmap=${SAMPLE}`);
   await signIn(page);
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeEnabled({ timeout: SIGN_IN_MS });

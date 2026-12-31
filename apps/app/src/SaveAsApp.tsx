@@ -14,12 +14,6 @@ import { addressOf } from "@agentic-workspace/web/navigation.js";
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-function whyNot(status: WorkspaceStatus): string | undefined {
-  if (status.failed !== undefined) return "Not opened whole, so it cannot be made an app. Open it again.";
-  if (status.busy) return "Wait until it has answered and its panels are up to date.";
-  return status.empty ? "Place an answer beside the map first: an app is made of the open panels." : undefined;
-}
-
 export function SaveAsApp({ title, definition, status, workspace, apps }: {
   /** What the app is called until its author says. */
   readonly title: string;
@@ -31,7 +25,8 @@ export function SaveAsApp({ title, definition, status, workspace, apps }: {
   const [draft, setDraft] = useState<AppDraft>();
   const [saved, setSaved] = useState<string>();
   useEffect(() => () => draft?.dispose(), [draft]);
-  const why = workspace ? whyNot(status) : whyNot({ busy: true, unsaved: false, lost: [] });
+  // An app is made of the open panels: with none there is nothing to offer, nor while it opens, or was not opened whole.
+  const offered = workspace !== null && status.failed === undefined && !status.empty;
   const lost = status.lost.filter(({ kind }) => kind === "panel").map((item) => `“${item.title}”`);
   return (
     <span className="workspace-save-as">
@@ -42,8 +37,8 @@ export function SaveAsApp({ title, definition, status, workspace, apps }: {
           <a href={addressOf(`/?app=${saved}`)} target="_blank" rel="opener">Open app</a>
         </span>
       )}
-      <button type="button" className="secondary-button" disabled={why !== undefined} title={why ?? "Save the open panels as a new app"}
-        onClick={() => setDraft(workspace!.draftApp({ title, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }))}>Save as app</button>
+      {offered && <button type="button" className="secondary-button" disabled={status.busy} title={status.busy ? "Wait until it has answered and its panels are up to date." : "Save the open panels as a new app"}
+        onClick={() => setDraft(workspace.draftApp({ title, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }))}>Save as app</button>}
       {draft && <Draft draft={draft} lost={lost} onClose={() => setDraft(undefined)} onSave={() => {
         setSaved(apps.save(draft.definition()).id);
         setDraft(undefined);

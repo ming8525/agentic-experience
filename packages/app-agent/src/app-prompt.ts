@@ -48,15 +48,15 @@ const BINDS = `A surface binds results at the paths each query reported (${RESUL
 /** Where an answer goes, and how a panel keeps up with the map. */
 const PANEL_RULES: readonly string[] = [
   "A surface the user will want in view while the conversation goes on — rows to compare, a chart, a breakdown — goes in"
-  + " the workspace beside the map: give place {key, title}. The key names what the panel is for; placing on a key the"
-  + " workspace has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
+  + " a panel beside the map: give place {key, title}. The key names what the panel is for; placing on a key a"
+  + " panel has replaces what it shows, so reuse it for a new version of the same thing and choose another for"
   + " something else. Words, a question back or a set of choices stay in the chat, without place.",
   "Every panel is asked again without you, if only when its user closes it and opens it again: its words state no number seen"
   + " now, which is bound or said in your sentence, and its buttons name the row they are in, not one by its handle or id.",
   "Where a panel goes is yours to choose when it matters: place.at puts it on a side of the map or of an open panel, with"
   + " the share of that part it takes, in a new dock, as a tab beside one, in the dock at an edge of the app, or in a launcher on the map;"
   + " without at, the app puts it. arrangePanels moves open panels, into and out of docks and launchers, folds or expands a dock,"
-  + " or gives one a width or height. The turn tells you how the workspace is arranged; say where a panel is only as that or a tool's reply"
+  + " or gives one a width or height. The turn tells you how the panels are arranged; say where a panel is only as that or a tool's reply"
   + " has it. Leave panels the user moved where they put them unless they ask. A panel the user closed stays closed"
   + " unless they ask for it again.",
   CONTAINER_USES,
@@ -68,7 +68,7 @@ const PANEL_RULES: readonly string[] = [
   + ' watch ["selection"]; until something is selected, the app says what to select where its rows would be. A panel with only some'
   + " of its results asked in the view or on the selection cannot watch it: give it a Run, or place them as separate panels.",
   "When the user wants to choose which group of a breakdown the map draws, and come back to it, answer with a Filter over"
-  + ' the breakdown and place it in the workspace, without watch ["layerFilter"]; the app marks the group the filter is set to.',
+  + ' the breakdown and place it beside the map, without watch ["layerFilter"]; the app marks the group the filter is set to.',
   "When the user wants a variation of what a panel shows — only some of it, another grouping, another form — prefer changing"
   + " that panel to drawing it again: change, with new queries for the data it shows, new ui keeping them, or both. Draw"
   + " a new surface when little of the panel would stay.",
@@ -200,7 +200,7 @@ function watchText(watch: TurnSlot["watch"]): string {
  */
 function surfaceEntry({ key, slot, saved, failed, inChat }: TurnSurface, placing: boolean): string[] {
   const state = slot
-    ? `${JSON.stringify(slot.title)}, ${slot.open ? "a panel" : slot.failed !== undefined ? `did not open with the saved workspace: ${slot.failed}. Its user may try it again or remove it; a panel placed on its key replaces it`
+    ? `${JSON.stringify(slot.title)}, ${slot.open ? "a panel" : slot.failed !== undefined ? `did not open with the saved conversation: ${slot.failed}. Its user may try it again or remove it; a panel placed on its key replaces it`
       : "closed by the user"}`
       + (slot.shows.length && !(slot.drawsSaved && !slot.open) ? `, showing ${slot.shows.join(", ")}` : "")
       + (slot.open ? watchText(slot.watch) : "")
@@ -267,8 +267,8 @@ export function buildAppTurnMessage(turn: AppTurnContext): string {
     "",
     turn.mapState,
     "",
-    ...(turn.workspace === undefined ? ["There is no workspace on this screen: every surface is shown in the chat."]
-      : surfaces.some(({ slot }) => slot?.open) ? [] : ["The workspace beside the map has no panels."]),
+    ...(turn.workspace === undefined ? ["Panels cannot be placed here: every surface is shown in the chat."]
+      : surfaces.some(({ slot }) => slot?.open) ? [] : ["No panels are open beside the map."]),
     ...(surfaces.length ? [describeKeys(surfaces, turn.workspace !== undefined)] : []),
     ...(turn.workspace ? [turn.workspace] : []),
     "",

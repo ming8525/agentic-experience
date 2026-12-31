@@ -164,9 +164,9 @@ export function checkWorkspaceTitle(value: unknown): string {
 
 /** A record as it is saved and read back; refused with what is wrong with it. */
 export function parseWorkspaceRecord(value: unknown): WorkspaceRecord {
-  if (!isRecord(value)) refuse("The saved workspace is not an object.");
-  if (value["version"] !== WORKSPACE_VERSION) refuse(`The saved workspace has format version ${JSON.stringify(value["version"])}; this page reads version ${WORKSPACE_VERSION}.`);
-  const at = "workspace";
+  if (!isRecord(value)) refuse("The saved chat is not an object.");
+  if (value["version"] !== WORKSPACE_VERSION) refuse(`The saved chat has format version ${JSON.stringify(value["version"])}; this page reads version ${WORKSPACE_VERSION}.`);
+  const at = "chat";
   const given = only(value, at, ["version", "id", "title", "savedAt", "portal", "username", "map", "catalogs?", "state", "panels", "closed", "layout?", "hand", "conversation"]);
   const savedAt = given["savedAt"];
   if (typeof savedAt !== "string" || Number.isNaN(Date.parse(savedAt))) refuse(`${at}.savedAt is not a time.`);
@@ -194,7 +194,7 @@ export function parseWorkspaceRecord(value: unknown): WorkspaceRecord {
   const answers = conversation.entries.flatMap((entry) => (entry.kind === "assistant" && entry.surface ? [entry.surface.id] : []));
   const from = [...panels, ...closed].find((each) => each.from !== undefined && !answers.includes(each.from))?.from;
   if (from) refuse(`${at} has a panel placed by ${from}, which is no answer of its conversation.`);
-  const layout = given["layout"] === undefined ? undefined : checkArrangement(given["layout"], panels.map(({ key }) => key), "the workspace's panels");
+  const layout = given["layout"] === undefined ? undefined : checkArrangement(given["layout"], panels.map(({ key }) => key), "the chat's panels");
   const hand = byHand(given["hand"], `${at}.hand`, layoutKeys(layout));
   return {
     version: WORKSPACE_VERSION, id: text(given["id"], `${at}.id`), title: checkWorkspaceTitle(given["title"]), savedAt,

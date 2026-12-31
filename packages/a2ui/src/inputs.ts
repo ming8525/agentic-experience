@@ -129,5 +129,5 @@ export const inputs = (runIcons: IconSet): CatalogPart => ({
     + " queries compare it; Draw(name=\"<name>\", none=\"<words while nothing is drawn>\") lets them draw a shape on the map. Each asks its"
     + " queries again as it is set. Run(label=\"<what it does>\", optionally icon) holds them all until it is pressed, for inputs set together"
     + " before asking, and asks again those within the view or on the selection as they are then, alone too. None has an action to write,"
-    + " and each stands only in a workspace panel.",
+    + " and each stands only in a panel beside the map.",
 });

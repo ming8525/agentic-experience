@@ -231,8 +231,8 @@ export function createSaved(s: SessionContext, { selection, filters, named, mark
     },
     /** What a turn is told of it. */
     stateLines: (): string[] => [
-      ...[...lost.values()].map(({ saved, reason }) => `Layer "${saved.layerId}": the filter this workspace was saved with could not be set again (${reason}), so it has none now.`),
-      ...notes.length > 0 ? [`Not put back as this workspace was saved: ${notes.join("; ")}.`] : [],
+      ...[...lost.values()].map(({ saved, reason }) => `Layer "${saved.layerId}": the filter this conversation was saved with could not be set again (${reason}), so it has none now.`),
+      ...notes.length > 0 ? [`Not put back as this conversation was saved: ${notes.join("; ")}.`] : [],
     ],
     onChange(listener: () => void): () => void {
       listeners.add(listener);

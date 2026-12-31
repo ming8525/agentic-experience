@@ -5,7 +5,7 @@ import type { ModelConnection } from "@agentic-workspace/web/model/ModelConnecti
 import { navigate } from "@agentic-workspace/web/navigation.js";
 import { MapPicker } from "@agentic-workspace/web/portal/MapPicker.js";
 
-export const startOn = (itemId: string) => navigate(`/workspace?webmap=${itemId}`);
+export const startOn = (itemId: string) => navigate(`/chat?webmap=${itemId}`);
 
 export function NewWorkspace({ connection, current, returnFocus, onClose }: {
   readonly connection: ModelConnection;
@@ -16,7 +16,7 @@ export function NewWorkspace({ connection, current, returnFocus, onClose }: {
 }) {
   return (
     <MapPicker
-      title="New workspace: choose a web map" connection={connection} {...(current ? { current } : {})} returnFocus={returnFocus} onClose={onClose}
+      title="New chat: choose a web map" connection={connection} {...(current ? { current } : {})} returnFocus={returnFocus} onClose={onClose}
       onChoose={(itemId) => { onClose(); startOn(itemId); }}
     />
   );

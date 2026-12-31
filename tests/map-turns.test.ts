@@ -534,7 +534,7 @@ test("a surface the model places goes to a workspace panel under its key while i
   ], CONNECTION, catalog, undefined, { workspace });
 
   await runner.ask("2015 年的抢劫案");
-  assert.match(model.seen[0]!, /The workspace beside the map has no panels\./);
+  assert.match(model.seen[0]!, /No panels are open beside the map\./);
   // A malformed key is refused with what to fix, and the repaired call is placed.
   assert.match(model.seen[2]!, /place\.key "Robbery List" is not a short lowercase slug/);
   const [panel] = workspace.getState().panels;
@@ -571,7 +571,7 @@ test("a surface the model places goes to a workspace panel under its key while i
   // A panel the user closed is told as closed until something is placed on its key again.
   workspace.close("robberies");
   await runner.ask("再列一次");
-  assert.match(model.seen[5]!, /no panels\.\nEach key as it stands[^\n]*\n- key "robberies": "抢劫案（新）", closed by the user, showing r1\n/);
+  assert.match(model.seen[5]!, /No panels are open beside the map\.\nEach key as it stands[^\n]*\n- key "robberies": "抢劫案（新）", closed by the user, showing r1\n/);
   assert.deepEqual(workspace.getState().closed, []);
   assert.equal(workspace.getState().panels[0]!.from, "turn-4");
   // Replaced or closed, a placed answer stays out of the chat.
@@ -907,7 +907,7 @@ test("a row's checkbox is the map's selection: checked while the row's feature i
   ], CONNECTION, catalog, undefined, { workspace });
   await runner.ask("2015 年的抢劫案");
   // An answer in the chat never changes, so it could not show a click.
-  assert.match(model.seen[2]!, /Check\(\) shows the map's selection or its layers, which only a workspace panel follows: give place \{key, title\}/);
+  assert.match(model.seen[2]!, /Check\(\) shows the map's selection or its layers, which only a panel beside the map follows: give place \{key, title\}/);
   assert.match(model.seen[3]!, /a check sets selected, which the app sets/);
   assert.throws(() => answerSendUi(catalog, session).parse({ ui: "root = Column([Check()])" }, "check"), /is not in a template over a result's feature rows/);
 
@@ -1181,7 +1181,7 @@ test("a panel may let its user set what it is asked with: an AttributeInput a va
   assert.match(refusals, /AttributeInput "pick" sets inputs\.type, which no result the surface shows follows/);
   assert.match(refusals, /rocket[^\n]*search[^\n]*filter/);
   assert.match(refusals, /the surface sets AttributeInput's value, which the app sets/);
-  assert.match(refusals, /AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a workspace panel does: give place/);
+  assert.match(refusals, /AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a panel beside the map does: give place/);
 
   const { runner, map, model, surfaces, session } = await answered([{ calls: "send_ui", args: { ui: ui(), place } }]);
   const [chat, panel] = surfaces;
@@ -1662,7 +1662,7 @@ test("a turn is told the app's saved surfaces and opens one by key, made again w
   const more = inChat.actions.at(-1)!;
   await opened.runner.click(more.name, more.context, more.surfaceId);
   assert.deepEqual(entryKinds(opened.runner), ["assistant", "user", "assistant"]);
-  assert.match(opened.model.seen[0]!, /There is no workspace on this screen[^\n]*\nEach key as it stands: the app.s saved surface on it, and where it is\.\n- key "types": "案件类型", in the chat; saved surface — 各类型的案件数\n/);
+  assert.match(opened.model.seen[0]!, /Panels cannot be placed here[^\n]*\nEach key as it stands: the app.s saved surface on it, and where it is\.\n- key "types": "案件类型", in the chat; saved surface — 各类型的案件数\n/);
   assert.match(opened.model.seen[0]!, /\{"question":"案件类型","answer":""\}\nSelected map handles: r1\.\n/);
 });
 

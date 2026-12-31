@@ -552,10 +552,10 @@ export function insideWritten(query: Readonly<Record<string, unknown>>, filter: 
   const placed = (query["spatial"] !== undefined && query["spatial"] !== null)
     || Object.values((query["inputs"] ?? {}) as Record<string, { spatial?: unknown }>).some((input) => input.spatial !== undefined);
   if (placed) return { why: "the filter keeps features by a place, and the panel asks within a place of its own: a query has one" };
-  if ("point" in source) return { why: "the filter is near a place looked up in this workspace, which an app does not look up again" };
+  if ("point" in source) return { why: "the filter is near a place looked up in this chat, which an app does not look up again" };
   if ("extent" in source) return { why: "the filter keeps what was in the map's view when it was set, which an app does not have" };
-  if ("drawn" in source) return { why: "the filter keeps what is in a shape drawn in this workspace, which an app does not have" };
-  if (!("where" in source)) return { why: "the filter is near features selected in this workspace, which an app does not have" };
+  if ("drawn" in source) return { why: "the filter keeps what is in a shape drawn in this chat, which an app does not have" };
+  if (!("where" in source)) return { why: "the filter is near features selected in this chat, which an app does not have" };
   return { query: { ...written, spatial: { layer: source.layerId, where: source.where, relation, ...(distance ? { distance: distance.value, units: distance.units } : {}) } } };
 }
 
