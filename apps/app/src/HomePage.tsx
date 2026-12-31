@@ -39,13 +39,13 @@ export function HomePage({ owner: { portal, username }, connection }: { readonly
       </header>
       <div className="page-body home a2ui-light">
         <h1>Ask your map anything</h1>
-        <p className="home-about">Pick a web map, ask questions about its data, and keep the answers as panels beside it.</p>
-        {failed && <p className="dialogue-error" role="alert">Your saved workspaces could not be read.</p>}
+        <p className="home-about">Ask questions in your own words, and work through your task with answers and panels beside the map.</p>
+        {failed && <p className="dialogue-error" role="alert">Your saved chats could not be read.</p>}
         {recent && recent.length > 0 && (
           <section aria-labelledby="home-recent">
             <div className="home-head">
-              <h2 id="home-recent">Recent workspaces</h2>
-              <a className="link-button" href={addressOf("/workspaces")} onClick={followLink}>View all</a>
+              <h2 id="home-recent">Recent chats</h2>
+              <a className="link-button" href={addressOf("/chats")} onClick={followLink}>View all</a>
             </div>
             <WorkspaceCards connection={connection} workspaces={recent} />
           </section>

@@ -507,6 +507,9 @@ sign-in, model and services stubbed.
   problem's story leaves the docs.
 - Never claim it runs or tests pass without running them.
 - Chrome and Host-drawn text are English; the app's conversation follows the user's language.
+- A workspace is a chat to its user: "workspace" is the word of the code, the saved format and these docs, in nothing a user or a
+  model reads. To a model, the chat is the conversation beside the map, so it is told of panels beside the map and of a conversation
+  saved (`e2e/support/test.ts`, `tests/no-map-names.test.ts`).
 - Commit or open a PR only when asked: target `develop`, end messages and PR bodies with `Generated
   with AI`, use the `ming8525` GitHub account. After a merge, sync `develop`, delete the branch,
   start the next one.

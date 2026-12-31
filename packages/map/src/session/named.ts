@@ -340,7 +340,7 @@ export function createNamed(s: SessionContext, selection: Selection, filters: Fi
   /** Refuses a handle a saved workspace's panel had, which holds nothing now: the panel is closed, replaced or did not open. */
   function lapsedRefusal(id: string): void {
     const was = results.lapsed(id);
-    if (was) throw new Refusal(`${id} (${was.description}) was a panel's result, not kept when this workspace was saved, so there is no result for it now: ask its definition again, or open its panel`);
+    if (was) throw new Refusal(`${id} (${was.description}) was a panel's result, not kept when this conversation was saved, so there is no result for it now: ask its definition again, or open its panel`);
   }
 
   /** The features a statistics row's ref or a result's id stands for. `id` is what the target reports as its referent. */

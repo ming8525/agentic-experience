@@ -1,9 +1,17 @@
-import { expect, test } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 
 import { FEATURES, ITEM, ITEM_DATA, ITEM_ID, LAYER_ID, LAYER_URL, OTHER_ITEM_ID, PORTAL } from "../fixtures/map.js";
-import { CREDENTIAL_KEY, seedCredential, stub, STUB_TOKEN } from "../support/stubs.js";
+import { expect, test } from "../support/test.js";
+import { CLIENT_ID, CREDENTIAL_KEY, seedCredential, stub, STUB_TOKEN } from "../support/stubs.js";
 
-const APP = `/workspace?webmap=${ITEM_ID}`;
+const APP = `/chat?webmap=${ITEM_ID}`;
+
+/** The Portal's own page, which sends its user back with a code. */
+const authorize = (context: BrowserContext) => context.route(`${PORTAL}/sharing/rest/oauth2/authorize?*`, (route) => {
+  const asked = new URL(route.request().url()).searchParams;
+  const back = `${asked.get("redirect_uri")}?${new URLSearchParams({ code: "e2e-code", state: asked.get("state")! })}`;
+  return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back)})</script>` });
+});
 
 test("a stored credential opens a private web map and its private layers without another sign-in, the token only in a header to the portal's own server, and a reload keeps the authorization", async ({ page }) => {
   const stubs = await stub(page, { privateMap: true, privateLayers: true });
@@ -15,11 +23,11 @@ test("a stored credential opens a private web map and its private layers without
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await expect(composer).toBeVisible();
   await expect(page.getByRole("button", { name: /^Account: / })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/workspace");
+  expect(new URL(page.url()).pathname).toBe("/chat");
 
   await page.reload();
   await expect(composer).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/workspace");
+  expect(new URL(page.url()).pathname).toBe("/chat");
   expect(await page.evaluate((key) => sessionStorage.getItem(key), CREDENTIAL_KEY)).not.toBeNull();
   expect(stubs.modelRequests).toHaveLength(0);
   const itemRequests = stubs.requests.filter((request) => request.url.includes(`/content/items/${ITEM_ID}`));
@@ -48,16 +56,41 @@ test("a stored credential opens a private web map and its private layers without
   expect([...stubs.requests.map((request) => request.url), ...logs].join("\n")).not.toContain(STUB_TOKEN);
 });
 
-test("without a stored credential, the app sends you to the sign-in and back", async ({ page }) => {
-  await stub(page);
+test("without a stored credential, the app sends you to the sign-in and back: to a new chat's map, and to a saved chat", async ({ page }) => {
+  await stub(page, { model: [{ say: "Theft." }] });
+  await authorize(page.context());
+  await page.context().route(`${PORTAL}/sharing/rest/oauth2/token`, (route) => route.fulfill({
+    headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type" },
+    json: { access_token: STUB_TOKEN, expires_in: 7200, token_type: "bearer", username: "stub_user", refresh_token: "e2e-refresh-not-a-credential" },
+  }));
+  const signInAndBack = async (address: string) => {
+    const button = page.getByRole("button", { name: "Sign in to ArcGIS" });
+    await expect(button).toBeVisible();
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/login");
+    expect(url.searchParams.get("next")).toBe(address);
+    await button.click();
+    await expect(page).toHaveURL(new URL(address, url).href);
+  };
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
   await page.goto(APP);
+  await page.getByRole("textbox", { name: "Portal URL" }).fill(PORTAL);
+  await page.getByRole("textbox", { name: "Client ID" }).fill(CLIENT_ID);
+  await signInAndBack(APP);
+  await expect(composer).toBeEnabled();
+  await composer.fill("Which type is most common?");
+  await composer.press("Enter");
+  await expect(page).toHaveURL(/\/chat\?id=\w+$/);
+  const saved = new URL(page.url());
+  await expect(page.getByText("Theft.", { exact: true })).toBeVisible();
 
-  await expect(page.getByRole("button", { name: "Sign in to ArcGIS" })).toBeVisible();
-  const url = new URL(page.url());
-  expect(url.pathname).toBe("/login");
-  expect(url.searchParams.get("next")).toBe(APP);
+  // Its address opened with no sign-in in the tab.
+  await page.evaluate((key) => sessionStorage.removeItem(key), CREDENTIAL_KEY);
+  await page.goto(saved.pathname + saved.search);
+  await signInAndBack(saved.pathname + saved.search);
+  await expect(page.getByText("Theft.", { exact: true })).toBeVisible();
+  await expect(composer).toBeEnabled();
 });
-
 
 test("a failed private map or layer ends loading without signing out; retry works, and unfinished loads time out or are cancelled on map changes and sign-out", async ({ page }) => {
   let denyLayer = false;
@@ -245,12 +278,7 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
     if (own && params.get("grant_type") === "refresh_token") return route.fulfill({ headers, json: { error: { code: 498, error: "invalid_grant" } } });
     return route.fulfill({ headers, json: { access_token: own ? SIGNED_IN_AGAIN : `${STUB_TOKEN}-other`, expires_in: 7200, token_type: "bearer", username: "stub_user", refresh_token: "e2e-refresh-rotated" } });
   });
-  // The Portal's own page, which sends its user back with a code.
-  await context.route(`${PORTAL}/sharing/rest/oauth2/authorize?*`, (route) => {
-    const asked = new URL(route.request().url()).searchParams;
-    const back = `${asked.get("redirect_uri")}?${new URLSearchParams({ code: "e2e-code", state: asked.get("state")! })}`;
-    return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back)})</script>` });
-  });
+  await authorize(context);
 
   await page.goto(APP);
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
@@ -259,7 +287,7 @@ test("a tab a page of ours opens as its own is signed in, each tab then refreshi
   const panel = page.locator('.workspace-panel[data-panel="cases"]');
   await expect(panel.getByText("HY290547")).toBeVisible();
   // Saved, it has an address of its own.
-  await expect(page).toHaveURL(/\/workspace\?id=\w+$/);
+  await expect(page).toHaveURL(/\/chat\?id=\w+$/);
   const address = page.url();
 
   const opened = context.waitForEvent("page");

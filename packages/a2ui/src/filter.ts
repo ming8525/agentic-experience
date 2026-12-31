@@ -80,5 +80,5 @@ export const FILTER: CatalogPart = {
   reads: filterReads,
   instructions: "Filter lets the user choose which group of a breakdown the map draws: Filter(options=$<rows of a breakdown>,"
     + " key=\"<group column>\", detail=\"<count column>\", all=\"<words for every group>\"). A click sets the map's filter to that"
-    + " group, or clears it, with no action to write; it shows the choice the map has, in a workspace panel.",
+    + " group, or clears it, with no action to write; it shows the choice the map has, in a panel beside the map.",
 };

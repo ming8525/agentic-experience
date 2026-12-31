@@ -464,7 +464,7 @@ export function createAppDraft(options: {
     const saved = panels.filter(({ out }) => !out);
     const open = saved.filter((panel) => panel.open).map((panel) => `“${panel.title}”`);
     const words = intent ?? written?.intent ?? DEFAULT_INTENT;
-    const blocked = saved.length === 0 ? "Every panel is left out: an app of this workspace needs at least one."
+    const blocked = saved.length === 0 ? "Every panel is left out: an app of this chat needs at least one."
       : saved.length > MAX_OPEN_SURFACES ? `An app opens with at most ${MAX_OPEN_SURFACES} panels, and this has ${saved.length}: leave out ${saved.length - MAX_OPEN_SURFACES}.`
       : open.length > 0 ? `Still to settle: ${open.join(", ")}.`
       : !title.trim() ? "Give the app a title." : !words.trim() ? "Say what the app is for." : undefined;

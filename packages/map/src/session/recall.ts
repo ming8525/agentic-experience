@@ -140,12 +140,12 @@ export function createRecall({ results, port }: SessionContext) {
     /** The results a turn is told of that are held as they were before the workspace was opened, in a line. */
     stateLine(told: readonly string[]): string[] {
       const before = told.filter((id) => recalled?.ids.has(id));
-      return before.length > 0 ? [`Of these, ${before.join(", ")} ran before this workspace was opened again (saved ${recalled!.savedAt}) and hold what they matched then; asked again, their definitions may answer otherwise.`] : [];
+      return before.length > 0 ? [`Of these, ${before.join(", ")} ran before this conversation was opened again (saved ${recalled!.savedAt}) and hold what they matched then; asked again, their definitions may answer otherwise.`] : [];
     },
     /** What a turn is told of a panel's result that is not held. */
     lapsedLine({ id, description, definition }: LapsedResult): string {
       const now = nowOf(id);
-      return `  ${id} — ${description}: a panel's, not kept when this workspace was saved, and the panel is closed, replaced or did not open: there is no result for it now, so bind it nowhere and state nothing it held`
+      return `  ${id} — ${description}: a panel's, not kept when this conversation was saved, and the panel is closed, replaced or did not open: there is no result for it now, so bind it nowhere and state nothing it held`
         + `${now !== undefined && results.get(now) ? `; its panel was asked again since, and shows ${now} in its place` : ""}; asked as ${JSON.stringify(definition)}`;
     },
   };

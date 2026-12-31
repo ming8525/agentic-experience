@@ -1,6 +1,6 @@
 /**
  * What a model reads that does not come from the map — the system prompt, the
- * tools' names, descriptions and schemas, the surface tool — names no map.
+ * tools' names, descriptions and schemas, the surface tool — names no map, and calls nothing a workspace.
  *
  * Examples drawn from the maps this was tried on teach to the test: a live run
  * of "which highways cross Colorado" proves little if the tool description
@@ -113,4 +113,6 @@ test("nothing fixed that a model reads names a field, value or layer of a map it
   ].join("\n");
   const found = MAP_NAMES.filter((name) => new RegExp(`\\b${name.replace(/[-]/g, "\\-")}\\b`).test(read));
   assert.deepEqual(found, []);
+  // What a model reads it says: "workspace" is the code's word, which no user is shown.
+  assert.doesNotMatch(read, /workspace/i);
 });

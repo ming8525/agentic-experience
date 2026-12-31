@@ -64,7 +64,7 @@ export const checkKeptAnswers: (record: WorkspaceRecord) => void = (() => {
     composed.set(names.join(), catalog);
     for (const { id, answer } of answersDrawn(conversation)) {
       const problem = answerProblem(answer.components, catalog);
-      if (problem) throw new AppDefinitionError(`workspace.conversation: the answer ${id} cannot be drawn: ${problem}.`);
+      if (problem) throw new AppDefinitionError(`chat.conversation: the answer ${id} cannot be drawn: ${problem}.`);
     }
   };
 })();

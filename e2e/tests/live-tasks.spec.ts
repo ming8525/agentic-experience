@@ -6,7 +6,7 @@
  * Per map, as a run starts, each task's answer is asked of the map's own services by plain REST (`window.restQuery`,
  * development only); a task whose answer differs from the one stored here is flagged and not graded, and one with none
  * stored is graded against the run's and says so. Then each task, its words fixed, is asked in a fresh conversation:
- * on the bare map (`/workspace?webmap=`, route "chat"), and in the app the builder made for the map from one fixed request, built
+ * on the bare map (`/chat?webmap=`, route "chat"), and in the app the builder made for the map from one fixed request, built
  * once a run and saved in this browser (route "app"). Each answer is graded in code (`support/task-grading.ts`): right,
  * wrong or unclear, its words and the values its turn drew kept for a person, who checks the unclear and a sample. A
  * narrowing task is graded on the map, what the layer's filter keeps asked of the service (`window.mapState`), never on
@@ -739,7 +739,7 @@ function restOn(page: Page): Rest {
 
 /** Opens `address` afresh and waits for the map, and for the saved surfaces it opens with to settle. */
 async function open(page: Page, address: string) {
-  await page.setViewportSize({ ...VIEWPORT, width: VIEWPORT.width + (address.startsWith("/workspace") ? NAV_WIDTH : 0) });
+  await page.setViewportSize({ ...VIEWPORT, width: VIEWPORT.width + (address.startsWith("/chat") ? NAV_WIDTH : 0) });
   await page.goto(address, { timeout: TURN_MS });
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled({ timeout: SIGN_IN_MS });
   await expect.poll(() => mapStateOf(page).then((state) => state !== null), { timeout: 120_000 }).toBe(true);
@@ -844,7 +844,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     const text = message.text();
     if (text.startsWith("[question] ")) questionsSeen.push(JSON.parse(text.slice("[question] ".length)) as Json);
   });
-  await page.goto(`/workspace?webmap=${maps[0]!.item}`);
+  await page.goto(`/chat?webmap=${maps[0]!.item}`);
   await signIn(page);
   await expect(page.getByRole("textbox", { name: "Ask about this map" })).toBeEnabled({ timeout: SIGN_IN_MS });
 
@@ -988,7 +988,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
 
   for (const map of maps) {
     // What each task's answer is now, asked of the map's services.
-    await open(page, `/workspace?webmap=${map.item}`);
+    await open(page, `/chat?webmap=${map.item}`);
     const expected = new Map<string, Truth>();
     truths.set(map.id, expected);
     for (const task of map.tasks) {
@@ -1004,7 +1004,7 @@ test("live tasks: fixed questions on fixed maps, graded against the services", a
     write();
 
     for (const route of ROUTES.filter((each) => map.tasks.some((task) => chosen(map, task, each)))) {
-      const address = route === "app" ? await build(map, false) : `/workspace?webmap=${map.item}`;
+      const address = route === "app" ? await build(map, false) : `/chat?webmap=${map.item}`;
       if (address) await runRoute(map, route, address);
     }
   }

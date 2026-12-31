@@ -15,22 +15,22 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 ## What it does
 
 - **Sign in** (`/login`) once; the sign-in holds across every page.
-- **Home** (`/`): the workspaces you saved last, and your latest web maps to start a new one on; **New workspace**, on every page beside it,
-  picks from all of them, or by an item id. You talk about the map in a workspace of its own
-  (`/workspace?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
-  new workspace.
-- A workspace **saves itself** once you ask something, as each answer ends and shortly after you change something by hand: its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
-  and conversation, in this browser, for your account. Answers in the chat keep what they showed; panels are asked again. Its first
-  question is its title, which renames it when clicked. It then has an address of its own, `/workspace?id=…`, and is under
-  **Workspaces** (`/workspaces`) to open, rename or delete. It opens with no model call, to go on with; what could not
+- **Home** (`/`): your latest chats, and your latest web maps to start one on; **New chat**, on every page beside it,
+  picks from all of them, or by an item id. You talk about the map in a chat of its own
+  (`/chat?webmap=<item id>`), with no model call until you ask. The map's title in the header changes the map, for a
+  new chat. (The code and the other docs call a chat a workspace.)
+- A chat **saves itself** once you ask something, as each answer ends and shortly after you change something by hand: its map (view, filters, layers, selection, marks, features shown apart, places), panels with what you set in them, layout
+  and conversation, in this browser, for your account. Answers in the conversation keep what they showed; panels are asked again. Its first
+  question is its title, which renames it when clicked. It then has an address of its own, `/chat?id=…`, and is under
+  **Chats** (`/chats`), each with how many panels are open in it, to open, rename or delete. It opens with no model call, to go on with; what could not
   be put back is said, to try again or remove.
   The header says whether it is saved; what fails can be tried again. Changed or deleted in another tab, it is saved no more here until you
   open the latest, or keep what you have as another. Leaving asks first only where something could not be saved, or an answer is on its way.
-- **Save as app** in a workspace makes a new app of its open panels, where they sit, with no builder. A panel of what
+- **Save as app**, there while a panel is open in a chat, makes a new app of its open panels, where they sit, with no builder. A panel of what
   holds only here (a place looked up, features by id) is fixed by the model, or left out; one with a fixed date is kept once you say so. Each
   condition stays fixed, is given to the app's users to choose, or is removed; you see the changed panel before it is used, and can undo it. A map filter is
   written into the panels asked inside it, or left out, as you choose. What each panel answers, what the app is for and its starter
-  questions are written for you to change. **Open app** opens it in a tab of its own, signed in; the workspace stays as it was.
+  questions are written for you to change. **Open app** opens it in a tab of its own, signed in; the chat stays as it was.
 - **The builder** (`/build[?app=id]`, reached only by its address for now): pick one of your web maps on the signed-in portal from the
   header's map chip (or paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
   click **Explore app ideas** for two clickable directions, each with the surfaces it would open
@@ -38,7 +38,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   whole (`writeApp`): the title, purpose, catalogs, starters and the surfaces it opens with, and
   **Design** shows it at once, each surface appearing as it is made.
   **Live**, a toggle in the header, runs the app as its users will, a new conversation each time it
-  is turned on, with the app's chat in place of the builder's; nothing done there is saved, and a
+  is turned on, with the app's conversation in place of the builder's; nothing done there is saved, and a
   referenced answer or a builder write goes back to Design. After that, the conversation changes the title, purpose,
   guidance (how to answer, what a word means in this app), catalogs and starters (`setTitle`, `setIntent`, `setGuidance`,
   `setCatalogs`, `setStarters`; `getFieldValues` so starters name values the map holds), and the
@@ -54,7 +54,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   items, and private layers on the Portal's own or federated servers (the token in a header,
   never a URL). Services on any other server load anonymously. A subtype group's sublayers are layers, each its subtype.
 - **The app** opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
-  call; a new workspace, with up to three questions made from the map's layers and fields. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
+  call; a new chat, with up to three questions made from the map's layers and fields. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
   and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
@@ -71,8 +71,8 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Buttons in an answer** zoom to, filter by or clear a filter on the map with no model call,
   or ask a follow-up. A completed answer can be copied, or quoted into the next message so
   "locate them" refers to its features.
-- **Pages:** `/` home, `/workspace?webmap=<item id>` a workspace on a map (`&portal=`, `&catalogs=chart,format`), `/workspace?id=<id>` a saved one,
-  `/workspaces` those saved,
+- **Pages:** `/` home, `/chat?webmap=<item id>` a new chat on a map (`&portal=`, `&catalogs=chart,format`), `/chat?id=<id>` a saved one,
+  `/chats` those saved,
   `/apps` the saved apps (import, export, delete), `/?app=id` an app, `/build[?app=id]` the builder.
 
 Rules and package boundaries: [`AGENTS.md`](AGENTS.md).
@@ -97,8 +97,8 @@ pnpm preview      # http://127.0.0.1:4175
 The sample web map is **ChicagoCr** on `devext.arcgis.com`: one point layer of 134 crimes
 (2010–2015), 21 fields with truncated, un-aliased names (`Primary_Ty`, `Location_D`) and a
 string `Arrest` field (`'TRUE'`/`'FALSE'`). Its item id is
-`6ff29945e7264bb8a07bf2f6668a0588`; pick it on the home page (or paste the id in New workspace), or open
-`/workspace?webmap=6ff29945e7264bb8a07bf2f6668a0588`.
+`6ff29945e7264bb8a07bf2f6668a0588`; pick it on the home page (or paste the id in New chat), or open
+`/chat?webmap=6ff29945e7264bb8a07bf2f6668a0588`.
 
 Every path serves `index.html` (Vite's SPA fallback does this in dev and preview; a static
 host needs the same rewrite). Navigation inside the page never reloads it.
@@ -123,7 +123,7 @@ Nothing leaves the machine and no credential is needed:
   `@arcgis/core`; every other outside request is aborted. The fixture's capabilities are
   changed per test (`supportsOutFieldSQLExpression`, `supportsStatistics`).
 
-Covered, one journey per rule: a map chosen on the home page or in New workspace and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted, its docks, tabs, launcher and marks as they were left; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
+Covered, one journey per rule: a map chosen on the home page or in New chat and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted, its docks, tabs, launcher and marks as they were left; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads and back to the chat it was asked for, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
 saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
@@ -879,6 +879,10 @@ no purpose, so whether an accepted one stated its limit is not known.
   bar chart in the chat and a list in a panel; medians after the reload): the conversation showed at 0.44 s, 5.1 s before; its chart at 0.48 s, 5.1 s before; the panel was up to date at 7.6 s
   (7.3–8.5), 7.4 s before (7.1–8.0), as the map itself took 5.2–6.0 s and 4.7–5.9 s: from the map to the panel, 2.1 s and 2.1 s. The words were as saved, nothing was unsaved, no model was called, and
   the next question was answered from the chart. The page's code, the ArcGIS SDK's part of it, is 4.6 MB unpacked, and was in at 0.28 s from the same machine: over a network it comes first.
+- **A chat, not a workspace** (12-31, default model, `feat/rename-chat`, two runs, the same), asked in Chinese on ChicagoCr: a count of the 2015
+  cases by type was placed as a panel; asked to keep only those with an arrest, the model changed that panel where it was, on its key;
+  asked where the result is, it said the panel to the right of the map; closed by hand, the panel was opened again by the model with the same
+  numbers. Asked where, neither answer said "workspace", and in the second run, where it was checked, no request to the model held the word. Reloaded, all of it was back with no model call.
 - **A workspace saved as an app** (12-30, default model, `feat/save-as-app`, one run on the final prompt): the map filtered to 2015, a panel of crimes by type following
   the filter and a list of robberies ignoring it. The filter was written into the first ("Year is 2015", fixed) and none into the second. Purposes: "Counts crimes in
   2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each

@@ -104,8 +104,8 @@ const AT_PARAMETER = {
 
 const PLACE_PARAMETER = {
   type: "object",
-  description: "Show the surface in a workspace panel instead of the chat: key and title, and at to choose where. A key already in the"
-    + " workspace is replaced where it is, or moved with at. With saved or reopen, give only at.",
+  description: "Show the surface in a panel beside the map instead of the chat: key and title, and at to choose where. A key that has a"
+    + " panel is replaced where it is, or moved with at. With saved or reopen, give only at.",
   properties: {
     at: AT_PARAMETER,
     key: { type: "string", description: "What the panel is for, as a short lowercase slug: letters, digits and hyphens." },
@@ -175,7 +175,7 @@ const REOPEN_PARAMETER = {
  */
 const CHANGE_PARAMETER = {
   type: "object",
-  description: "Change a workspace panel instead of drawing it anew: new queries for some of its data, new ui"
+  description: "Change an open panel instead of drawing it anew: new queries for some of its data, new ui"
     + " keeping them (give ui with change), or both. It stays on its key and keeps what it watches; the chat keeps this answer"
     + " and the panel's earlier one apart.",
   properties: {
@@ -309,7 +309,7 @@ function placementOf(args: unknown, layout: TurnLayout | undefined): Placement |
 function arrangeTool(layout: TurnLayout): ContractTool {
   return new ContractTool({
     name: "arrangePanels",
-    description: "Move or resize open workspace panels: a side of the map or of another panel, a new dock, a tab beside one or in its dock,"
+    description: "Move or resize open panels: a side of the map or of another panel, a new dock, a tab beside one or in its dock,"
       + " the dock at an edge of the app (or fold or expand a dock, giving a panel in it its own dock again), a launcher on the map, or a width or height."
       + " All moves are made or none; the reply is the arrangement that follows.",
     schema: ARRANGE_PARAMETERS as unknown as typeof ANY_ARGUMENTS,
@@ -363,14 +363,14 @@ export function createAppAgent(options: AppAgentOptions): AppAgent {
         if (place && turn.workspace !== undefined && (boundResults(messages).length > 0 || bindsLayerRows(messages))) return { place };
         // A row's checkbox shows the map's selection or its layers, which only a panel follows: an answer in the chat never changes.
         if (drawsCheck(messages)) {
-          throw new Error(turn.workspace === undefined ? "Check() shows the map's selection or its layers, which only a workspace panel follows, and this page has none: leave Check out"
-            : "Check() shows the map's selection or its layers, which only a workspace panel follows: give place {key, title} to set the surface out as a panel, or leave Check out");
+          throw new Error(turn.workspace === undefined ? "Check() shows the map's selection or its layers, which only a panel beside the map follows, and this page has none: leave Check out"
+            : "Check() shows the map's selection or its layers, which only a panel beside the map follows: give place {key, title} to set the surface out as a panel, or leave Check out");
         }
         // What the user chooses is asked with in a panel, which keeps it: an answer in the chat never changes.
         if (drawsInputs(messages)) {
-          throw new Error(turn.workspace === undefined ? "AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a workspace"
-            + " panel does, and this page has none: leave them out, and ask without inputs"
-            : "AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a workspace panel"
+          throw new Error(turn.workspace === undefined ? "AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a panel"
+            + " beside the map does, and this page has none: leave them out, and ask without inputs"
+            : "AttributeInput, Draw and Run ask the surface again with what the user sets or draws, which only a panel beside the map"
               + " does: give place {key, title}"
               + " to set the surface out as a panel");
         }

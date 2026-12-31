@@ -75,5 +75,5 @@ export const CHECK: CatalogPart = {
   checks: [appState],
   instructions: "Check() is a checkbox for the item of a List template it is in, most often its ListItem's leading: checked while"
     + " the app has the item on, and a click turns it on or off, with no action to write; what on is depends on the rows the"
-    + " template is over, as the app says. It is shown only in a workspace panel.",
+    + " template is over, as the app says. It is shown only in a panel beside the map.",
 };

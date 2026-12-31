@@ -258,8 +258,8 @@ test("a filter that cannot be set again is lost, and the panels asked inside it 
   assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key), ["drawn"]);
   assert.deepEqual(askedOf(two.map).map(({ where }) => where), ["Date >= DATE '2015-01-01'"]);
   await two.runner.ask("what is here?");
-  assert.match(two.model.seen[0]!, /Layer "crimes": the filter this workspace was saved with could not be set again/);
-  assert.match(two.model.seen[0]!, /- key "typed": "Typed", did not open with the saved workspace: it was asked inside the filter/);
+  assert.match(two.model.seen[0]!, /Layer "crimes": the filter this conversation was saved with could not be set again/);
+  assert.match(two.model.seen[0]!, /- key "typed": "Typed", did not open with the saved conversation: it was asked inside the filter/);
   assert.equal(two.runner.getState().entries.filter((entry) => entry.kind === "note" && /was not put back/.test(entry.text)).length, 2);
 
   two.workspace.close("drawn");
@@ -386,7 +386,7 @@ test("a conversation saved is the one opened again, with no model and nothing as
   assert.deepEqual(toldOf(is!).history, toldOf(was!).history);
   assert.equal(toldOf(is!).these, toldOf(was!).these);
   assert.deepEqual(toldOf(is!).results.sort(), ["r1", "r2", "r3", "r4", "r5"]);
-  assert.match(is!, /Of these, r1, r4 ran before this workspace was opened again/);
+  assert.match(is!, /Of these, r1, r4 ran before this conversation was opened again/);
   assert.match(is!, /Named in this conversation with no result now:\n  r3 — Closed cases: a panel's, not kept[^]*asked as \{"layer":"crimes","where":"Year = 2017"/);
   assert.match(is!, /- key "closed": "Closed", closed by the user/);
   assert.match(is!, /Shown on the map apart from their layers[^\n]*r2 — Panel cases: 1 feature/);
@@ -611,7 +611,13 @@ test("a conversation is read back whole or refused with why: only what the catal
     [changed(({ panels }) => { panels[0]!.from = "turn-9"; }), /placed by turn-9, which is no answer/],
     [changed(({ conversation }) => { Object.assign(conversation, { token: TOKEN }); }), /has "token", which is not read/],
   ];
-  for (const [value, why] of bad) assert.throws(() => recordOf(value as unknown as WorkspaceContent), why);
+  for (const [value, why] of bad) {
+    assert.throws(() => recordOf(value as unknown as WorkspaceContent), ({ message }: Error) => {
+      assert.match(message, why);
+      assert.doesNotMatch(message, /workspace/i, "its user reads it");
+      return true;
+    });
+  }
 });
 
 test("whatever a geocoder leaves empty or adds, a place found can be saved", async () => {
@@ -727,7 +733,7 @@ test("a record is its owner's, read strictly and refused with why; one saved or 
   const bad: [unknown, RegExp][] = [
     [null, /not an object/], [{ ...good, version: 1 }, /format version 1/], [{ ...good, token: TOKEN }, /has "token", which is not read/],
     [{ ...good, username: undefined }, /username is missing/], [{ ...good, savedAt: "soon" }, /savedAt is not a time/],
-    [{ ...good, panels: [typed, typed] }, /"typed" more than once/], [{ ...good, panels: [typed] }, /layout names "drawn", which is not one of the workspace's panels/],
+    [{ ...good, panels: [typed, typed] }, /"typed" more than once/], [{ ...good, panels: [typed] }, /layout names "drawn", which is not one of the chat's panels/],
     [{ ...good, panels: [{ ...typed, rows: [] }, drawn] }, /panels\[0\] has "rows"/],
     [{ ...good, panels: [{ ...typed, surface: { ...typed!.surface, ui: typed!.surface.ui.replaceAll("d1", "d2") } }, drawn] }, /names d2, which its data does not make/],
     [{ ...good, panels: [{ ...typed, inputs: { type: { values: [{}] } } }, drawn] }, /inputs\.type\.values\[0\] is not a value/],
@@ -738,13 +744,14 @@ test("a record is its owner's, read strictly and refused with why; one saved or 
     [{ ...good, state: { ...state, marks: [state.marks[0], state.marks[0]] } }, /marks has "crimes 4" more than once/],
     [{ ...good, hand: { ...good.hand, launcher: "elsewhere" } }, /hand\.launcher is "elsewhere", which is no open panel's key/],
     [{ ...good, state: { ...state, filters: [{ ...state.filters[0], condition: { where: "1=1", spatial: { source: { point: STATION.point }, relation: "intersects" } } }] } }, /has "point", which is not read/],
-    [{ ...good, id: "elsewhere" }, /another workspace's/],
+    [{ ...good, id: "elsewhere" }, /another chat's/],
   ];
   for (const [value, why] of bad) {
     held.set(JSON.stringify([OWNER.portal, OWNER.username, "bad"]), value);
     const refused = await store.get(OWNER, "bad");
     assert.ok(refused && "error" in refused, String(why));
     assert.match(refused.error, why);
+    assert.doesNotMatch(refused.error, /workspace/i, "its user reads it");
   }
   assert.deepEqual((await store.list(OWNER)).map((entry) => [entry.id, "error" in entry]), [["bad", true]], "listed still, to be deleted");
 });
@@ -1188,7 +1195,7 @@ test("a map filter is written into the panels asked inside it, each then asking 
 
   for (const [filter, why] of [
     [{ where: "FID IN (4, 9)" }, /object ids/],
-    [{ spatial: { place: "p1", distance: 2, units: "kilometers" } }, /a place looked up in this workspace/],
+    [{ spatial: { place: "p1", distance: 2, units: "kilometers" } }, /a place looked up in this chat/],
     [{ spatial: { view: true } }, /map's view when it was set/],
   ] as const satisfies readonly (readonly [object, RegExp])[]) {
     const { draft, panel } = await inside(filter);

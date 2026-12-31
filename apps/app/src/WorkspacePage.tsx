@@ -23,7 +23,7 @@ import { SaveAsApp } from "./SaveAsApp.js";
 import { TitleDialog } from "./TitleDialog.js";
 import { workspaces as store } from "./workspaces.js";
 
-const WORKSPACES = { to: "/workspaces", label: "All workspaces" };
+const WORKSPACES = { to: "/chats", label: "All chats" };
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -54,12 +54,12 @@ async function read(search: string, owner: WorkspaceOwner): Promise<Read> {
   }
   try {
     const found = await store.get(owner, id);
-    if (!found) return { heading: "No such workspace", error: `${owner.username} has no workspace “${id}” saved in this browser.` };
-    if ("error" in found) return { heading: "This workspace cannot be opened", error: found.error };
+    if (!found) return { heading: "No such chat", error: `${owner.username} has no chat “${id}” saved in this browser.` };
+    if ("error" in found) return { heading: "This chat cannot be opened", error: found.error };
     const { map, catalogs } = found.workspace;
     return { definition: { map, intent: DEFAULT_INTENT, ...(catalogs ? { catalogs } : {}) }, record: found.workspace };
   } catch (error) {
-    return { heading: "This workspace cannot be opened", error: `The browser's storage could not be read: ${reasonOf(error)}` };
+    return { heading: "This chat cannot be opened", error: `The browser's storage could not be read: ${reasonOf(error)}` };
   }
 }
 
@@ -104,7 +104,7 @@ function OpenWorkspace({ opened: { definition, record }, apps, owner, connection
     save: (content, as) => store.save(owner, { ...content, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }, as),
     onLeft: (left, look) => store.left(owner, left, look),
     titleFrom,
-    onMade: ({ id }) => navigate(`/workspace?id=${id}`, { replace: true }),
+    onMade: ({ id }) => navigate(`/chat?id=${id}`, { replace: true }),
   }));
   useEffect(() => () => autosave.dispose(), [autosave]);
   const keeping = useSyncExternalStore(autosave.subscribe, autosave.getState);
@@ -151,7 +151,7 @@ function Title({ title, rename }: { readonly title: string; rename(title: string
   const [naming, setNaming] = useState(false);
   return <>
     <button type="button" className="workspace-title" aria-label={`Rename “${title}”`} title={`${title}. Rename`} aria-haspopup="dialog" onClick={() => setNaming(true)}>{title}</button>
-    {naming && <TitleDialog heading="Rename the workspace" title={title} action="Rename" onClose={() => setNaming(false)} onNamed={rename} />}
+    {naming && <TitleDialog heading="Rename the chat" title={title} action="Rename" onClose={() => setNaming(false)} onNamed={rename} />}
   </>;
 }
 
@@ -243,7 +243,7 @@ function Lost({ workspace, status: { lost, busy, failed } }: { readonly workspac
       <section className="workspace-lost" role="alert">
         <ul>
           <li>
-            <span>This workspace was not opened whole: {failed}. What was saved is unchanged, and cannot be saved over from here.</span>
+            <span>This chat was not opened whole: {failed}. What was saved is unchanged, and cannot be saved over from here.</span>
             <button type="button" className="link-button" onClick={() => location.reload()}>Open again</button>
           </li>
         </ul>
@@ -271,7 +271,7 @@ function MapChip({ title, current, connection }: { readonly title: string; reado
   const chip = useRef<HTMLButtonElement>(null);
   return (
     <span className="a2ui-light">
-      <button ref={chip} type="button" className="map-chip" aria-label={`Map: ${title}`} title={`Map: ${title}. Choose another, for a new workspace`} aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(true)}>
+      <button ref={chip} type="button" className="map-chip" aria-label={`Map: ${title}`} title={`Map: ${title}. Choose another, for a new chat`} aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(true)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5l4-1.5 5 1.5 4-1.5v10.5l-4 1.5-5-1.5-4 1.5zM5.5 2v10.5M10.5 3.5V14" /></svg>
         <span>{title}</span>
       </button>

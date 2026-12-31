@@ -2,9 +2,9 @@
  * One document: the home page, a workspace, the workspaces, the apps list, every app and the builder.
  *
  *   /                 home: recent workspaces, and maps to start a new one on
- *   /workspace?webmap=…  a new workspace on a map (`&portal=`, `&catalogs=`)
- *   /workspace?id=…   a saved workspace, the signed-in account's own
- *   /workspaces       the workspaces that account saved in this browser
+ *   /chat?webmap=…    a new workspace, a chat to its user, on a map (`&portal=`, `&catalogs=`)
+ *   /chat?id=…        a saved workspace, the signed-in account's own
+ *   /chats            the workspaces that account saved in this browser
  *   /apps             the apps saved in this browser
  *   /?app=id          a saved app
  *   /build[?app=id]   the builder, new or editing; no page links to it
@@ -89,7 +89,7 @@ function useOwner(connection: ModelConnection): WorkspaceOwner | null {
   return now;
 }
 
-const SIGN_IN = { headline: "Agentic Experience", blurb: <p>Create agentic apps with natural language, and let them evolve as users' needs change.</p> };
+const SIGN_IN = { headline: "Agentic Experience", blurb: <p>Ask questions in your own words, and work through your task with answers and panels beside the map.</p> };
 
 /** The sign-in made again, over the page it ran out under: a modal, so the page and any dialog of it wait. */
 function SignInAgain({ connection }: { readonly connection: ModelConnection }) {
@@ -144,11 +144,11 @@ function Page({ connection, owner }: { readonly connection: ModelConnection; rea
     case "/":
       if (app) return <SavedApp id={app} connection={connection} />;
       return <NavShell at="/" connection={connection}><HomePage owner={owner} connection={connection} /></NavShell>;
-    case "/workspace":
+    case "/chat":
       // Another map is another workspace, begun afresh; one just saved, whose address is replaced, is the same.
-      return <NavShell at="/workspace" connection={connection}><WorkspacePage key={entry} search={address.search} apps={store} owner={owner} connection={connection} /></NavShell>;
-    case "/workspaces":
-      return <NavShell at="/workspaces" connection={connection}><WorkspacesPage owner={owner} connection={connection} /></NavShell>;
+      return <NavShell at="/chat" connection={connection}><WorkspacePage key={entry} search={address.search} apps={store} owner={owner} connection={connection} /></NavShell>;
+    case "/chats":
+      return <NavShell at="/chats" connection={connection}><WorkspacesPage owner={owner} connection={connection} /></NavShell>;
     case "/apps":
       return <NavShell at="/apps" connection={connection}><AppsPage store={store} connection={connection} /></NavShell>;
     case "/build":

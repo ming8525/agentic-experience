@@ -344,7 +344,7 @@ export function resizedPanel(layout: LayoutNode | undefined, key: string, size: 
   if (!found) return layout;
   let at = found.length - 1;
   while (at >= 0 && !("split" in found[at]!.node && (found[at]!.node as { split: string }).split === split)) at--;
-  if (at < 0) throw new AppDefinitionError(`"${key}" already takes the workspace's whole ${"width" in size ? "width" : "height"}: no ${split} sets it beside another part.`);
+  if (at < 0) throw new AppDefinitionError(`"${key}" already takes the whole ${"width" in size ? "width" : "height"}: no ${split} sets it beside another part.`);
   const resize = (node: LayoutNode, depth: number): LayoutNode => {
     if (!("split" in node)) return node;
     const { index } = found[depth]!;
@@ -710,7 +710,7 @@ export const CONTAINER_USES = "Where each panel goes is yours to choose for what
   + " panels and the chat). It opens expanded, or folded to its rail with collapsed: true."
   + " A launcher ({controller: a corner, or \"bottom-center\"}) is a row of icons on the map, each opening its panel over"
   + " the map, one at a time, taking no room."
-  + " Whichever you choose, keep the map about half the workspace as the app opens.";
+  + " Whichever you choose, keep the map about half of the app's area as it opens.";
 
 /** What a dock and a launcher are, said beside a layout that has one; empty when it has none. */
 export function describeContainers(layout: LayoutNode | undefined): string {

@@ -276,7 +276,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       look = { view: session.port.viewpoint(), hand: handLeft };
     } catch (error) {
       failure = reasonOf(error);
-      if (!disposed) transcript.append({ kind: "error", text: `The workspace was not opened whole: ${failure}. What was saved is unchanged; open it again.` });
+      if (!disposed) transcript.append({ kind: "error", text: `The chat was not opened whole: ${failure}. What was saved is unchanged; open it again.` });
     } finally {
       settingOut = false;
       transcript.setBusy(false);
@@ -312,7 +312,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       return () => { editedListeners.delete(listener); };
     },
     content() {
-      if (failure !== undefined) throw new Error(`the workspace was not opened whole (${failure}); open it again`);
+      if (failure !== undefined) throw new Error(`the chat was not opened whole (${failure}); open it again`);
       const { panels: open, closed } = workspace.getState();
       const content = { ...held(), conversation: conversation.capture([...open, ...closed].flatMap(({ shows }) => shows)) };
       gathered.set(content, compared());
