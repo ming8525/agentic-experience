@@ -1300,8 +1300,12 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
 });
 
-test("the home page and New workspace each start a workspace on a map with no model call; once something is asked, every way out of the workspace asks first, and refused, all of it stays; not started, none does", async ({ page }) => {
-  const stubs = await stub(page, { model: [{ say: "Theft is the most common." }], modelDelayMs: 1_500 });
+test("the home page and New workspace each start a workspace on a map with no model call, offering questions made from it; once something is asked, every way out of the workspace asks first, and refused, all of it stays; not started, none does", async ({ page }) => {
+  const symbol = { type: "esriSMS", style: "esriSMSCircle", color: [200, 30, 30, 255], size: 6 };
+  const stubs = await stub(page, {
+    model: [{ say: "Theft is the most common." }], modelDelayMs: 1_500,
+    layer: (layer) => ({ ...layer, drawingInfo: { renderer: { type: "uniqueValue", field1: "Primary_Ty", defaultSymbol: symbol, uniqueValueInfos: [{ value: "THEFT", label: "Theft", symbol }] } } }),
+  });
   await seedCredential(page);
   // Each question asked, and how it is answered: refused until said otherwise.
   const asked: string[] = [];
@@ -1323,6 +1327,9 @@ test("the home page and New workspace each start a workspace on a map with no mo
   await page.locator(".map-card").first().click();
   await expect(page).toHaveURL(here);
   await expect(composer).toBeEnabled();
+  // It offers questions made from its map, the first of the field its layer is drawn by.
+  const examples = page.locator('[data-surface="turn-0"]').getByRole("button", { name: /“ChicagoCr”/ });
+  await expect(examples).toHaveText(["Count “ChicagoCr” features by “Primary_Ty”.", "Show “ChicagoCr” over time by “Date”.", "Give me an overview of “ChicagoCr”."]);
   expect(stubs.modelRequests).toHaveLength(0);
   // Its navigation is beside it: the app starts where that ends.
   const [navBox, body] = [(await nav.boundingBox())!, (await page.locator(".map-app-body").boundingBox())!];
@@ -1341,9 +1348,10 @@ test("the home page and New workspace each start a workspace on a map with no mo
   await expect(composer).toBeEnabled();
   expect(asked).toEqual([]);
 
-  // Asked, its answer still on its way.
-  await ask(page, "Which type of case is most common?");
-  await expect(page.locator(".chat-user")).toBeVisible();
+  // One of its questions pressed is asked, its answer still on its way, and none is offered after.
+  await examples.filter({ hasText: "overview" }).click();
+  await expect(page.locator(".chat-user")).toContainText("Give me an overview of “ChicagoCr”.");
+  await expect(examples).toHaveCount(0);
   await nav.getByRole("link", { name: "Home" }).click();
   expect(asked).toEqual(["confirm"]);
   await expect(page.getByText("Theft is the most common.")).toBeVisible();

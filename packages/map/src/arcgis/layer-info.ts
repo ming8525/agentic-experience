@@ -156,6 +156,15 @@ function popupOf(layer: QueriedLayer): PopupInfo | undefined {
   return ordered.length > 0 || title ? { ...(title ? { title } : {}), fields: ordered } : undefined;
 }
 
+/** The field its renderer tells features apart by; none where it draws all alike, by several, a ratio or an expression. */
+function drawnByOf(layer: QueriedLayer): LayerInfo["drawnBy"] {
+  const renderer = layer.renderer;
+  const by = renderer?.type === "unique-value" && !renderer.field2 ? { field: renderer.field, kind: "category" as const }
+    : renderer?.type === "class-breaks" && !renderer.normalizationField ? { field: renderer.field, kind: "number" as const } : undefined;
+  const field = by?.field ? layer.fields?.find((each) => sameName(by.field, each.name)) : undefined;
+  return by && field ? { field: field.name, kind: by.kind } : undefined;
+}
+
 /** A flag of the service's `advancedQueryCapabilities`, whose casing services disagree on. */
 function advertises(layer: QueriedLayer, name: string): boolean {
   const capabilities = (serviceOf(layer).sourceJSON as { advancedQueryCapabilities?: Record<string, unknown> } | undefined)?.advancedQueryCapabilities ?? {};
@@ -167,6 +176,7 @@ export function layerInfo(layer: QueriedLayer, scope: string): LayerInfo {
   // decide what the model may use.
   const popup = new Map((layer.popupTemplate?.fieldInfos ?? []).flatMap((info) => info.fieldName ? [[info.fieldName, info as PopupField] as const] : []));
   const shows = popupOf(layer);
+  const drawnBy = drawnByOf(layer);
   // A sublayer is named as its group's features are.
   const named = (layer as { displayField?: string | null }).displayField ?? (layer.parent as { displayField?: string | null } | undefined)?.displayField;
   const displayField = named && named !== layer.objectIdField && (layer.fields ?? []).some((field) => field.name === named) ? named : undefined;
@@ -184,6 +194,7 @@ export function layerInfo(layer: QueriedLayer, scope: string): LayerInfo {
     ...(layer.type === "subtype-sublayer" ? { placeFilters: false as const } : {}),
     ...(shows ? { popup: shows } : {}),
     ...(displayField ? { displayField } : {}),
+    ...(drawnBy ? { drawnBy } : {}),
     ...(layer.capabilities?.data?.supportsAttachment ? { attachments: true as const } : {}),
   };
 }

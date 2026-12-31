@@ -69,6 +69,8 @@ export interface LayerInfo {
   readonly popup?: PopupInfo;
   /** The field the service names a feature by (its `displayField`), where it names one other than the object id. */
   readonly displayField?: string;
+  /** The one field the map draws it by, when it does: its values each a symbol, or a number by size, colour or class. */
+  readonly drawnBy?: { readonly field: string; readonly kind: "category" | "number" };
   /** Whether its features may hold files attached to them (`supportsAttachment`), such as photos. */
   readonly attachments?: true;
 }

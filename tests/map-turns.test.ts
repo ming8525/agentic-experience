@@ -26,6 +26,7 @@ import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { APP_CATALOGS, checkSavedSurface, type LayoutNode, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { answerSendUi } from "@agentic-workspace/app-agent/answer-checks.js";
 import { answerCatalog } from "@agentic-workspace/app-agent/answer-catalog.js";
+import { exampleQuestions } from "@agentic-workspace/runtime/ui/example-questions.js";
 import { openingSurface } from "@agentic-workspace/runtime/ui/opening.js";
 import { READING_ACTION, readingCard } from "@agentic-workspace/runtime/ui/reading-card.js";
 import { createWorkspace, type Workspace } from "@agentic-workspace/runtime/ui/workspace.js";
@@ -286,6 +287,34 @@ test("the app opens with its map's layers and its starters, drawn without the mo
   assert.equal(offline.model.calls, 0);
   assert.deepEqual(entryKinds(offline.runner), ["error", "user", "error"]);
   assert.match((offline.runner.getState().entries[0] as { text: string }).text, /"showDetails" was clicked, but nothing in this app answers it/);
+});
+
+test("a new workspace's example questions rest on what the map says of its layers, a kind and a layer each while there are, never on a field that only might be a category, one ArcGIS keeps or one its scope may leave one value", () => {
+  const layer = (title: string, rest: Partial<LayerInfo> = {}): LayerInfo => ({ id: title, title, geometryType: "point", objectIdField: "OID", fields: [{ name: "OID", type: "oid" }], ...rest });
+  const codes = [{ code: 1, name: "Good" }, { code: 2, name: "Poor" }];
+  assert.deepEqual(exampleQuestions([]), []);
+  assert.deepEqual(exampleQuestions([CRIMES]), [
+    `Show “${CRIMES.title}” over time by “Date”.`,
+    `Give me an overview of “${CRIMES.title}”.`,
+    `How many “${CRIMES.title}” features are in view?`,
+  ], "a text field alone is no category, nor a whole number a measure");
+  assert.deepEqual(exampleQuestions([
+    layer("A", {
+      fields: [{ name: "Kind", type: "string", alias: "Kind of thing" }, { name: "Opened", type: "date" }, { name: "Height", type: "double" }],
+      drawnBy: { field: "Kind", kind: "category" }, popup: { fields: ["Opened", "Height"] },
+    }),
+    layer("B", { fields: [{ name: "Opened", type: "date" }] }),
+    layer("C", { fields: [{ name: "Rate", type: "integer" }], drawnBy: { field: "Rate", kind: "number" } }),
+  ]), [
+    "Count “A” features by “Kind of thing”.",
+    "Show “B” over time by “Opened”.",
+    "Which “C” have the highest “Rate”?",
+  ]);
+  assert.deepEqual(exampleQuestions([layer("A", {
+    scope: "Subtype = 1", popup: { fields: ["Subtype", "State", "CreationDate", "Longitude", "Shape__Area", "Height"] },
+    fields: [{ name: "Subtype", type: "integer", codes }, { name: "Hidden", type: "date" }, { name: "State", type: "integer", codes }, { name: "CreationDate", type: "date" },
+      { name: "Longitude", type: "double" }, { name: "Shape__Area", type: "double" }, { name: "Height", type: "double" }],
+  })]), ["Count “A” features by “State”.", "Which “A” have the highest “Height”?", "Give me an overview of “A”."]);
 });
 
 /** The same list, with an IconButton per row whose label is bound from the row. */

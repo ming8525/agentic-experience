@@ -52,7 +52,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
   items, and private layers on the Portal's own or federated servers (the token in a header,
   never a URL). Services on any other server load anonymously. A subtype group's sublayers are layers, each its subtype.
 - **The app** opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
-  call. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
+  call; a new workspace, with up to three questions made from the map's layers and fields. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
   and `findPlace` where the portal has a geocoder. A query can
   be restricted by place (`spatial`), grouped by part of a date, take the top of each group
