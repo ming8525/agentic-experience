@@ -42,6 +42,7 @@ import { takeBack, type TakenBack } from "./agent/saved-conversation.js";
 import type { SavedWorkspace, SavedWorkspaceOpening } from "./agent/saved-workspace.js";
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { mapPictures, pageCatalog } from "./ui/page-catalog.js";
+import { exampleQuestions } from "./ui/example-questions.js";
 import { openingSurface } from "./ui/opening.js";
 import { readingCard } from "./ui/reading-card.js";
 import { conditionsSurface, type ConditionsBlock } from "./ui/conditions.js";
@@ -177,7 +178,7 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     readConnection: () => connection().read(),
     // The model's code loads with the first question, not with the map.
     createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/app-agent.js")).createAppAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
-    opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
+    opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? (keeps ? exampleQuestions(opened.port.layers) : []) }),
     workspace,
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
     ...(keeps ? {

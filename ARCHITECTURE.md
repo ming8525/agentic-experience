@@ -85,7 +85,7 @@ date is a number, so `Year` gives NaN, kept as nothing, and `DomainName` null. A
 An order naming one asks the service for every group (up to `MAX_RESULT_ROWS`), then `sortRows` and the
 limit. They carry no column format, as a calculated column does not.
 
-When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called.
+When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called. A workspace has no author to write starters, so its are made from the layers (`runtime/src/ui/example-questions.ts`): the field a layer is drawn by (`LayerInfo.drawnBy`), a coded one, a date, a measure its pop-up shows, else an overview and what is in view.
 
 One turn:
 
