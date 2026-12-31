@@ -14,9 +14,10 @@ import { addressOf } from "@agentic-workspace/web/navigation.js";
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export function SaveAsApp({ title, definition, status, workspace, apps }: {
-  /** What the app is called until its author says. */
+export function SaveAsApp({ title, named, definition, status, workspace, apps }: {
+  /** What the app is called until its author says, or another is written: the chat's name where its user `named` it, else the map's. */
   readonly title: string;
+  readonly named: boolean;
   readonly definition: Pick<MapAppDefinition, "map" | "catalogs">;
   readonly status: WorkspaceStatus;
   readonly workspace: SavedWorkspace | null;
@@ -38,7 +39,7 @@ export function SaveAsApp({ title, definition, status, workspace, apps }: {
         </span>
       )}
       {offered && <button type="button" className="secondary-button" disabled={status.busy} title={status.busy ? "Wait until it has answered and its panels are up to date." : "Save the open panels as a new app"}
-        onClick={() => setDraft(workspace.draftApp({ title, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }))}>Save as app</button>}
+        onClick={() => setDraft(workspace.draftApp({ title, named, map: definition.map, ...(definition.catalogs ? { catalogs: definition.catalogs } : {}) }))}>Save as app</button>}
       {draft && <Draft draft={draft} lost={lost} onClose={() => setDraft(undefined)} onSave={() => {
         setSaved(apps.save(draft.definition()).id);
         setDraft(undefined);
@@ -57,7 +58,7 @@ function Draft({ draft, lost, onClose, onSave }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState<string>();
-  const { title, intent, starters, panels, texts, touched, blocked } = useSyncExternalStore(draft.subscribe, draft.getState);
+  const { title, titled, intent, starters, panels, texts, touched, blocked } = useSyncExternalStore(draft.subscribe, draft.getState);
   useEffect(() => {
     const back = document.activeElement;
     dialog.current?.showModal();
@@ -76,9 +77,9 @@ function Draft({ draft, lost, onClose, onSave }: {
           <p className="subtle">A new app of the open panels, where they sit now. Each is asked again whenever the app opens, with the conditions below, fixed unless you change them. The conversation, the map's filters, view and selection are not saved.</p>
           {lost.length > 0 && <p className="subtle">Not in it, as {lost.length === 1 ? "it" : "they"} did not open: {lost.join(", ")}.</p>}
           <p className="subtle" role="status">
-            {texts === "writing" ? "Writing what the app is for and what each panel answers. You need not wait: what you write yourself is kept."
+            {texts === "writing" ? `Writing ${titled === "map" ? "a title, " : ""}what the app is for and what each panel answers. You need not wait: what you write yourself is kept.`
               : texts === "failed" ? "What the app is for and what its panels answer could not be written: each panel has its title instead, and there are no starter questions. Write them here, or save as it is."
-              : "What the app is for, its starter questions and what each panel answers were written from how the panels are made. Change any of it."}
+              : `${titled === "written" ? "The title, what" : "What"} the app is for, its starter questions and what each panel answers were written from how the panels are made. Change any of it.`}
           </p>
           <label>Title <input type="text" value={title} maxLength={MAX_TITLE_CHARACTERS} onChange={(event) => draft.setTitle(event.target.value)} /></label>
           <label>What the app is for, told to its assistant <textarea value={intent} maxLength={MAX_INTENT_CHARACTERS} rows={3} onChange={(event) => draft.setIntent(event.target.value)} /></label>

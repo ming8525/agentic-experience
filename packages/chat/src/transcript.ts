@@ -69,11 +69,12 @@ export type ChatEntry<S = unknown> =
   } }
   /** A tool the model called during a turn, and what it said. */
   | { readonly kind: "step"; readonly name: string; readonly text: string }
-  /** Something to say outside a turn, such as what a click ran. */
-  | { readonly kind: "note"; readonly text: string }
+  /** Something to say outside a turn, such as what a click ran. `failed`: as for an error. */
+  | { readonly kind: "note"; readonly text: string; readonly failed?: string }
   /** Sets what is above it apart as of an earlier time: the conversation goes on below. */
   | { readonly kind: "divider"; readonly text: string }
-  | { readonly kind: "error"; readonly text: string };
+  /** `failed`: what did not work for the user and why, in words of their own, for a page to say while the chat is folded. */
+  | { readonly kind: "error"; readonly text: string; readonly failed?: string };
 
 /** A moment as the chat says it: "Dec 30, 2:05 PM", with its year when it is not this one. */
 export function momentText(iso: string, now = new Date()): string {

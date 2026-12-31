@@ -122,7 +122,10 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 
 - Its open panels alone, each through the persistence gate (`captureSavedSurface`), saved through `parseDefinition` as a new app each
   time, with no builder. Never a result, the conversation, the credential, or what a user set for an input. Nothing of the workspace
-  changes. Its title is a start only where its user named it, as it is else the conversation's first question.
+  changes.
+- Its title is what its author wrote in the dialog, an emptied box too; else the workspace's where its user named it, never the conversation's
+  first question; else one the model writes; else the map's, as it is until that comes or if it does not. One written that says a value a
+  panel's conditions compare with, or a number no layer's title holds, is not used, as its author may change them (`titleWritten`).
 - The gate lets one thing through for an author, never for a model: a fixed date, in a panel they kept it in, for the days they were
   shown (`SaveOptions.days`). A panel refused for anything else is changed or left out, by them; nothing is saved while one waits.
 - One rule for a fixed day, compared by the Host by layer, field and day however it is written (`daysHeld`): one the surface being changed holds,
@@ -141,8 +144,22 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
   queries only where a query says it exactly (`insideWritten`), and checked with it by the gate; else without it, once the author
   confirms. Asked again with it (`showsTheSame`), what differs is said, never refused. Where a panel to be saved sets that layer's filter, it is
   without it unless the author says otherwise, judged again as panels are left out, put back or changed; what the author chose stays.
-- Its texts (each purpose, the intent, the starters) are one model request, given how the panels are made and what the fields they
+- Its texts (the title, each purpose, the intent, the starters) are one model request, given how the panels are made and what the fields they
   name mean, never what they show. It never replaces what the author wrote, and saving waits for none of it.
+
+### An app's own page
+
+For someone given it who never saw it made; a workspace's page and the builder have none of it but the last. Checked by
+`e2e/tests/conversation.spec.ts`.
+
+- With a panel in its layout, a launcher's or a folded dock's too, it opens on them at any width, its chat folded to a row under the masthead,
+  over nothing: the ask button and the starters. A starter opens the chat and asks. Once something was asked, the folded chat is its tab. With
+  none, or with every one failing as it opens, it opens on its chat.
+- Once its user opened or folded the chat, only a starter or an `ask` button opens it.
+- What the chat alone would say, a panel that did not open, a click or a turn that failed, is said there too while the chat is folded, in its
+  user's words (`runtime/src/agent/failure-words.ts`), until the chat is opened. What is the page's own fault, a render error, is not.
+- The intent is told to the model alone: neither this page nor the list of apps shows it.
+- Wherever an app or a workspace runs, Live too, an `ask` button opens the chat it is answered in; a map action, Draw or Run never does.
 
 ### Surfaces
 
@@ -269,7 +286,7 @@ Checked by `tests/map-turns.test.ts` unless named.
 ### The workspace
 
 - Every page has one, whatever its width: each turn is told it and what the model places is placed. Narrower than 1024px
-  (the app's own width), the chat is a drawer over it, open as the app starts, that a placed answer's note closes as it
+  (the app's own width), the chat is a drawer over it, open as a workspace starts, that a placed answer's note closes as it
   shows the panel; never in Design (`tests/map-turns.test.ts`, `e2e/tests/conversation.spec.ts`).
 - Where panels sit is the workspace's layout, the one truth: dockview only draws it, and the user's hand is read back into
   it. Each turn is told it, and which panels the user's hand put where they are, until the model moves them

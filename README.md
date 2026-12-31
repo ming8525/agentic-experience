@@ -29,7 +29,7 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **Save as app**, there while a panel is open in a chat, makes a new app of its open panels, where they sit, with no builder. A panel of what
   holds only here (a place looked up, features by id) is fixed by the model, or left out; one with a fixed date is kept once you say so. Each
   condition stays fixed, is given to the app's users to choose, or is removed; you see the changed panel before it is used, and can undo it. A map filter is
-  written into the panels asked inside it, or left out, as you choose. What each panel answers, what the app is for and its starter
+  written into the panels asked inside it, or left out, as you choose. A title, unless you named the chat, what each panel answers, what the app is for and its starter
   questions are written for you to change. **Open app** opens it in a tab of its own, signed in; the chat stays as it was.
 - **The builder** (`/build[?app=id]`, reached only by its address for now): pick one of your web maps on the signed-in portal from the
   header's map chip (or paste an item id) and browse it, with no model call. Describe an app, ask for a draft, or
@@ -53,7 +53,9 @@ only written as text. See [`AGENTS.md`](AGENTS.md) for the decisions and the rul
 - **The main map** loads the web map (`@arcgis/core` 5.2.0) with the sign-in: private WebMap
   items, and private layers on the Portal's own or federated servers (the token in a header,
   never a URL). Services on any other server load anonymously. A subtype group's sublayers are layers, each its subtype.
-- **The app** opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
+- **An app's page** starts on its panels, for someone who never saw the chat it came from: the chat is folded to a row with **Ask about this
+  map** and the starters, one click to ask, and what fails meanwhile is said there. With no panel it starts on the chat.
+- **The app**'s chat opens with the map's layers and its starters (one to three; Save refuses none), drawn by the Host with no model
   call; a new chat, with up to three questions made from the map's layers and fields. The chat works the map with `queryFeatures`, `getFieldValues`, `setLayerFilter`,
   `clearLayerFilter`, `zoomTo`, `selectFeatures`, `setLayerVisibility` (show, hide, or show only some layers),
   and `findPlace` where the portal has a geocoder. A query can
@@ -126,7 +128,7 @@ Nothing leaves the machine and no credential is needed:
 Covered, one journey per rule: a map chosen on the home page or in New chat and a started workspace left only once its user agrees; a workspace saved, reloaded with no model call, renamed and deleted, its docks, tabs, launcher and marks as they were left; its panels saved as an app, a filter written in, and opened in a tab of its own with the same numbers and no model call; one fixed and one given an input for the app, each shown before it is used; a sign-in that ran out made again over the page; sign-in across reloads and back to the chat it was asked for, private layers given the token in a header and other servers nothing; bound rows and a locate click with no
 model call; SQL expressions sent, and refused where the layer does not advertise them; `ref`,
 a follow-up copying a row's definition and a filter that keeps a place; one unstored geocode; a chart, a mark per bound row; a
-saved app's opening and starters; a surface drafted in the builder from the builder's instructions and
+saved app's opening and starters; an app with panels opened on them, its chat folded to its starters until something asks, what fails said meanwhile; a surface drafted in the builder from the builder's instructions and
 opened with the saved app before any model call; a surface dragged below the map in Design
 opening there, one closed there on demand, shown to still open and put back by hand, with no model call,
 and opened by key by the preview's assistant; choosing a map with no model call, app ideas, and a

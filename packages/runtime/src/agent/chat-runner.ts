@@ -44,6 +44,7 @@ import { TurnError } from "@agentic-workspace/core/model/turn-error.js";
 import { boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { createSurfacePanels, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
 import type { TurnLayout } from "@agentic-workspace/app-agent/app-prompt.js";
+import { actionFailed, panelFailed, questionFailed } from "./failure-words.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
 import type { DraftingWith } from "./app-draft.js";
 import { createConversationKeeping, takeBack, type TakenBack } from "./saved-conversation.js";
@@ -71,6 +72,8 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   readonly saved?: AppSurfaces;
   /** The workspace may be saved (`saved-workspace.ts`), as a user's own is and an app's is not; `opening`: the saved one it starts as. */
   readonly keeps?: { readonly opening?: SavedWorkspaceOpening; /** Its conversation, where the page took it back to be read before the map: this one goes on in it. */ readonly taken?: TakenBack<S>; readonly drafting: DraftingWith; /** The catalog its answers are drawn from, by id. */ readonly catalogId: string };
+  /** A button that asks (`ask`) was pressed: its answer comes in the chat, which the page may have folded. */
+  readonly onAsk?: () => void;
   readonly now?: () => Date;
 }
 
@@ -87,6 +90,8 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
    * asks, a turn running or not, and set out where a new panel goes. Why not, in the chat, when it cannot be.
    */
   show(key: string): Promise<void>;
+  /** Settles once the panels the app opens with are set out: whether it has any and none opened. */
+  noneOpened(): Promise<boolean>;
   /** The key and title an answer was placed in the workspace with, as it was answered; undefined for one drawn in the chat. */
   placedAs(surfaceId: string): { readonly key: string; readonly title: string } | undefined;
   /** What a surface made for the app starts from, for one of this conversation's answers its author refers to (`surfaceStart`). */
@@ -338,7 +343,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     } catch (error) {
       if (life.signal.aborted) return;
       const detail = error instanceof TurnError && error.detail ? ` (${error.detail})` : "";
-      append({ kind: "error", text: `The turn failed: ${error instanceof Error ? error.message : String(error)}${detail}` });
+      const reason = error instanceof Error ? error.message : String(error);
+      append({ kind: "error", text: `The turn failed: ${reason}${detail}`, failed: questionFailed(reason) });
     } finally {
       transcript.setBusy(false);
     }
@@ -361,7 +367,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       if (slot.failed !== undefined && still()) workspace.keepClosed([{ ...slot, failed: reason }]);
-      append({ kind: "note", text: `"${slot.title}" could not be opened again: ${reason}` });
+      append({ kind: "note", text: `"${slot.title}" could not be opened again: ${reason}`, failed: panelFailed(slot.title, reason) });
     }
   }
 
@@ -420,13 +426,14 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
         const outcome = await (kept ? kept.during(acting) : acting);
         // A move and a pop-up are seen on the map, and a panel shows the choice it made; a filter set from the chat changes
         // what later answers are about, so it is said there; a failure always is.
-        if (!outcome.ok) append({ kind: "error", text: outcome.text });
+        if (!outcome.ok) append({ kind: "error", text: outcome.text, failed: actionFailed(name, outcome.text) });
         else if (!moves && name !== "showPopup" && !panel) append({ kind: "note", text: outcome.text });
         return;
       }
       // A follow-up is a reply to the answer it was clicked in, so "these" are that answer's.
       const asked = askedText(name, context);
       if (asked !== undefined) {
+        options.onAsk?.();
         await ask(asked, replyIn(surfaceId));
         return;
       }
@@ -438,6 +445,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
       panels.dispose();
     },
     show,
+    noneOpened: saved.noneOpened,
     placedAs: (surfaceId) => conversation.drawnBy(surfaceId)?.placed,
   };
 }

@@ -23,6 +23,7 @@ import type { MapSession, UserInputs } from "@agentic-workspace/map/session.js";
 import { withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { capturePanel, captureSurface, openSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { ClosedPanel, Workspace } from "../ui/workspace.js";
+import { panelFailed } from "./failure-words.js";
 import { showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
 
 /** An app's saved surfaces, where the ones it opens with go, and what they are compiled and checked by. */
@@ -93,6 +94,8 @@ export interface SavedSurfaces {
   /** The app's surfaces as they are now. */
   list(): readonly SavedSurface[];
   savedOf(key: string): SavedSurface | undefined;
+  /** Settles once they are: whether there were any and none opened. */
+  noneOpened(): Promise<boolean>;
   /** The surfaces the app opened with that did not open, and why. */
   failed(): readonly SurfaceFailure[];
   /**
@@ -116,12 +119,14 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
   const savedOf = (key: string) => saved?.surfaces.find((surface) => surface.key === key);
   /** Surfaces of the layout that did not open, as each turn is told. */
   let failed: readonly SurfaceFailure[] = [];
+  /** Whether any did. */
+  let anyOpened = false;
   const note = (entry: ChatEntry<S> & { readonly kind: "note" }) => transcript.append(entry);
 
   let opened = 0;
   const makeEach = (list: readonly SavedSurface[], sendUi: SendUi) => makeSurfaces(list, { session, sendUi, answers, next: () => `surface-${++opened}` });
 
-  const said = (list: readonly SurfaceFailure[]) => list.forEach(({ title, reason }) => note({ kind: "note", text: `The surface "${title}" did not open: ${reason}` }));
+  const said = (list: readonly SurfaceFailure[]) => list.forEach(({ title, reason }) => note({ kind: "note", text: `The surface "${title}" did not open: ${reason}`, failed: panelFailed(title, reason) }));
 
   async function whileBusy<T>(run: () => Promise<T>): Promise<T> {
     transcript.setBusy(true);
@@ -151,6 +156,7 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
     await whileBusy(async () => {
       const outcome = await makeEach(layoutKeys(layout).flatMap((key) => list.find((each) => each.key === key) ?? []), sendUi);
       failed = outcome.failed;
+      anyOpened = outcome.made.length > 0;
       if (workspace && layout) setOutAll(outcome.made, layout);
       else outcome.made.forEach(inChat);
       said(outcome.failed);
@@ -164,6 +170,7 @@ export function createSavedSurfaces<S extends SurfaceRenderer>(options: {
     ready: () => started,
     list: () => saved?.surfaces ?? [],
     savedOf,
+    noneOpened: async () => { await started; return failed.length > 0 && !anyOpened; },
     failed: () => failed,
     async reopen(closed) {
       if (!saved) throw new Error("this conversation has nothing to check a surface with");

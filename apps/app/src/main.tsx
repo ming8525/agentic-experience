@@ -30,7 +30,7 @@ import "@arcgis/core/assets/esri/themes/light/main.css";
 import { createAppStore } from "@agentic-workspace/definition/app-store.js";
 import type { WorkspaceOwner } from "@agentic-workspace/definition/workspace-record.js";
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
-import { addressOf, followLink, navigate, useAddress, useEntry } from "@agentic-workspace/web/navigation.js";
+import { navigate, useAddress, useEntry } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
 import { HomePage } from "./HomePage.js";
 import { NavShell } from "./NavShell.js";
@@ -57,14 +57,7 @@ function SavedApp({ id, connection }: { readonly id: string; readonly connection
   const read = store.get(id);
   if (!read) return <NoAppPage heading="No such app"><p>There is no app "{id}" saved in this browser.</p></NoAppPage>;
   if ("error" in read) return <NoAppPage heading="This app cannot be opened"><p>{read.error}</p></NoAppPage>;
-  return (
-    <AppPage
-      key={id}
-      definition={read.app.definition}
-      connection={connection}
-      links={<a className="text-button" href={addressOf("/apps")} onClick={followLink}>All apps</a>}
-    />
-  );
+  return <AppPage key={id} definition={read.app.definition} connection={connection} />;
 }
 
 /**

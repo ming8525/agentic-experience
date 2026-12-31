@@ -250,6 +250,8 @@ app: the open panels as a new app, one that cannot be saved fixed, a condition g
 - An app saved with no starters (none were written) cannot be saved in `/build` until it has one.
 - A panel asked in the view is asked twice as a saved workspace opens, on the whole map and again once the panels beside it narrow it; the
   result is right. Once would need the layout set out before the panels are asked: to do with how a workspace loads, when opening is too slow.
+- With the chat folded, a workspace's page and Live say nothing of a click or a turn that failed; only an app's own page does
+  (`failure-words.ts`). To be done on its own.
 - **Before a release: places.** This is a demo, and a saved workspace keeps what the geocoder answered, name and point, though it was asked
   without `forStorage`, which does not allow keeping it. Either ask with `forStorage: true` (it costs credits) or keep none of it.
 

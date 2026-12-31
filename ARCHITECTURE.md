@@ -87,6 +87,11 @@ limit. They carry no column format, as a calculated column does not.
 
 When an app opens, the runner first puts up a turn-0 surface (`turn-0`): written by the Host, it lists the map's layers, and the starters are `ask` buttons. No model is called. A workspace has no author to write starters, so its are made from the layers (`runtime/src/ui/example-questions.ts`): the field a layer is drawn by (`LayerInfo.drawnBy`), a coded one, a date, a measure its pop-up shows, else an overview and what is in view.
 
+An app's own page (`MapApp`'s `own`, any `AppPage` with nothing to keep) starts on the panels its layout names, the chat folded to `AskRow`, a row of the page's grid
+over the workspace; with none it starts on the chat, and turns to it when the runner says none opened (`noneOpened`) and its user has not opened or folded it yet.
+An entry of the chat that says a failure may carry it in the user's words too (`failed`, never saved): `AskRow` says those after the last entry shown
+before the chat was folded. A click on an `ask` button is told to the page (`onAsk`), which shows the chat.
+
 One turn:
 
 1. The user writes a sentence.
@@ -437,7 +442,7 @@ never deleted (that is `removeSurface`): the app card lists the on-demand surfac
 the map or the catalogs changed since; one that did not, on every entry), and
 the author puts one back in the layout by hand, a layout change like a drag. Live runs the app as a user would: a new
 conversation from the draft each time it is turned on, on the map as it opened, with the app's chat open in place of the builder's (`MapApp`'s `chatOpen`;
-the app's own page opens with it open, and either closes it, keeping its conversation). Leaving it, by turning it off, by referencing an answer (back in
+either closes it, keeping its conversation). Leaving it, by turning it off, by referencing an answer (back in
 Design, in the builder's composer) or by a builder write (shown in Design, never merged into a running Live run), throws the run away at once, a turn running included, and resets the map. Each mode is a stage with its own workspace; the
 next starts once the one before is let go and idle: let go, its turn is abandoned and its session drops whatever a tool still running would do to the map, so
 nothing it left can answer into the next.
@@ -482,8 +487,8 @@ result each of its data shows now, and the author's choices are kept in it alone
 be written, or brings what cannot be saved, leaves only without it. A where clause is joined as the session joined it, and a place that is another layer's features becomes the
 query's `spatial`; a place looked up, a shape drawn, the view or the selection then, or a second place cannot be said by a query. With it written in, the
 panel is asked again on a still session over the same map with every filter hidden, and what it holds compared, ties in any order.
-The purpose, intent and starters are written once as it begins (`app-agent/app-texts.ts`), with two purposes for a panel inside a filter, of which its choice takes one; a
-purpose the gate refuses gives way to the title.
+The title, purposes, intent and starters are written once as it begins (`app-agent/app-texts.ts`), with two purposes for a panel inside a filter, of which its choice takes one; a
+purpose the gate refuses gives way to the title, and a title written that names what a condition compares with, or a number, to the map's.
 
 A panel changed for its app (`app-agent/surface-change.ts`): `map/session/fixed.ts` takes each query's where clause apart at its top-level ANDs, reads each part, and
 joins from and to on one field; each condition is known by what it compares, so the same one in several queries is one choice. It has an input only where that asks exactly

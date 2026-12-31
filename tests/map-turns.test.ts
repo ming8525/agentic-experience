@@ -75,6 +75,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
   room?: {
     readonly workspace?: Workspace<{ ingest(messages: readonly AgentToRendererMessage[]): void; dispose(): void }>;
     readonly saved?: { readonly surfaces: readonly SavedSurface[]; readonly layout?: LayoutNode };
+    readonly onAsk?: () => void;
   }, layers: readonly LayerInfo[] = [CRIMES]) {
   const map = createFakeMap(layers);
   // Feature rows, with a count for a query grouped by type: a service answers only the columns asked.
@@ -106,6 +107,7 @@ function setup(script: readonly ScriptStep[], connection: ConnectionSettings | n
     ...(starters ? { opening: openingSurface(createSendUi(appCatalog.catalog), { layers: [CRIMES], starters }) } : {}),
     questionCard: (surfaceId, questions) => readingCard(createSendUi(appCatalog.catalog), surfaceId, questions),
     ...(room?.workspace ? { workspace: room.workspace } : {}),
+    ...(room?.onAsk ? { onAsk: room.onAsk } : {}),
     ...(room?.saved ? { saved: { ...room.saved, sendUi: answerSendUi(appCatalog, session) } } : {}),
   });
   return { map, session, model, runner, surfaces, ingested, built };
@@ -281,6 +283,14 @@ test("the app opens with its map's layers and its starters, drawn without the mo
   assert.match(model.seen[0]!, /User: 按年份统计/);
   assert.doesNotMatch(model.seen[0]!, /Earlier/, "the opening is not a sentence the turn carries");
 
+  let asks = 0;
+  const pressed = setup([], null, catalog, undefined, { onAsk: () => { asks++; } });
+  await pressed.runner.click("zoomTo", { layer: "gone", objectId: 1 });
+  const refused = pressed.runner.getState().entries.at(-1);
+  assert.match(refused?.kind === "error" ? refused.failed! : "", /^The map did not move\. Its layer is no longer in this map$/);
+  assert.equal(asks, 0, "a map action asks nothing");
+  await pressed.runner.click("ask", { text: "你好" });
+  assert.equal(asks, 1, "the page is told, to show the chat it is answered in");
   const offline = setup([], null);
   await offline.runner.click("showDetails", {});
   await offline.runner.ask("你好");
@@ -1528,6 +1538,11 @@ test("a surface is made by the surface agent in one call, its queries asked with
   assert.deepEqual(opened.surfaces[0]!.errors, []);
   const note = opened.runner.getState().entries.find((entry) => entry.kind === "note");
   assert.match(note?.kind === "note" ? note.text : "", /The surface "旧组件" did not open: "已删除的图层" could not be asked/);
+  // In its user's words too, for a page whose chat is folded: which panel and why, naming no tool.
+  assert.match(note?.kind === "note" ? note.failed! : "", /^“旧组件” did not open\. "已删除的图层" could not be asked: its layer is no longer in this map$/);
+  assert.equal(await opened.runner.noneOpened(), false, "one did");
+  const none = setup([], CONNECTION, charted, undefined, { workspace: createWorkspace<Room>(), saved: { surfaces: [gone], layout: { split: "row", parts: [{ map: true, share: 60 }, { tabs: ["gone"], share: 40 }] } } });
+  assert.equal(await none.runner.noneOpened(), true);
 
   // Then its panel is the conversation's: the turn is told it, as the saved surface it draws, and the surface that did not open.
   await opened.runner.ask("这些是什么？");
