@@ -89,6 +89,8 @@ export interface ChatState<S = unknown> {
   readonly busy: boolean;
   /** Set only while busy. */
   readonly activity?: ChatActivity;
+  /** Set only while busy: an earlier conversation, shown before what it is about is ready. It is read, and nothing in it used. */
+  readonly opening?: true;
 }
 
 /** What a view needs: a transcript to read and a way to ask. */
@@ -102,12 +104,16 @@ export interface Transcript<S = unknown> {
   getState(): ChatState<S>;
   subscribe(listener: () => void): () => void;
   append(entry: ChatEntry<S>): void;
+  /** Puts an entry before all others: the opening of a conversation taken back, made once its map is there. */
+  prepend(entry: ChatEntry<S>): void;
   /** Takes an entry away, such as an opening once the conversation has started. */
   remove(entry: ChatEntry<S>): void;
   /** Takes every entry away, for a new conversation. */
   clear(): void;
-  /** A turn starts or ends; its activity ends with it. */
+  /** A turn starts or ends; its activity ends with it, and so does an opening. */
   setBusy(busy: boolean): void;
+  /** Busy as an earlier conversation shown while it opens, until `setBusy`. */
+  setOpening(): void;
   setActivity(activity: ChatActivity): void;
   /** The last sentences, oldest first, for the next turn. */
   dialogue(): DialogueMessage[];
@@ -143,9 +149,11 @@ export function createTranscript<S = unknown>(): Transcript<S> {
       return () => listeners.delete(listener);
     },
     append: (entry) => update({ entries: [...state.entries, entry] }),
+    prepend: (entry) => update({ entries: [entry, ...state.entries] }),
     remove: (entry) => update({ entries: state.entries.filter((each) => each !== entry) }),
     clear: () => update({ entries: [] }),
-    setBusy: (busy) => update({ busy, activity: undefined }),
+    setBusy: (busy) => update({ busy, activity: undefined, opening: undefined }),
+    setOpening: () => update({ busy: true, activity: undefined, opening: true }),
     setActivity: (activity) => {
       if (state.busy) update({ activity });
     },

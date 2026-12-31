@@ -871,6 +871,10 @@ no purpose, so whether an accepted one stated its limit is not known.
   of cases per type with its three most common under it, in the chat. Reloaded, every word and the chart were as they were, above the divider, with no model call, and "In
   that chart of cases per type, which type was the most common?" was answered "Robbery was the most common type, with 59 cases." The record was 7.6 KB (entries 3.9,
   results 2.2); saving took 50 ms, reading it back 1 ms; the conversation showed 9.5 s after the reload, once the map had loaded, and the panel was up to date at 11.9 s.
+- **A conversation shown before its map** (12-31, default model, `feat/saved-chat-first`, production builds of it and of `develop`, three reloads each in turn, one workspace of a
+  bar chart in the chat and a list in a panel; medians after the reload): the conversation showed at 0.44 s, 5.1 s before; its chart at 0.48 s, 5.1 s before; the panel was up to date at 7.6 s
+  (7.3–8.5), 7.4 s before (7.1–8.0), as the map itself took 5.2–6.0 s and 4.7–5.9 s: from the map to the panel, 2.1 s and 2.1 s. The words were as saved, nothing was unsaved, no model was called, and
+  the next question was answered from the chart. The page's code, the ArcGIS SDK's part of it, is 4.6 MB unpacked, and was in at 0.28 s from the same machine: over a network it comes first.
 - **A workspace saved as an app** (12-30, default model, `feat/save-as-app`, one run on the final prompt): the map filtered to 2015, a panel of crimes by type following
   the filter and a list of robberies ignoring it. The filter was written into the first ("Year is 2015", fixed) and none into the second. Purposes: "Counts crimes in
   2015 by primary type, lists types in descending count order, and lets users zoom to crimes of a selected type." and "Lists robbery case numbers and years across all years, …", each

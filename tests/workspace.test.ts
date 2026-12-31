@@ -25,6 +25,7 @@ import { createMapSession } from "@agentic-workspace/map/session.js";
 import type { DraftingWith } from "@agentic-workspace/runtime/agent/app-draft.js";
 import { createChatRunner } from "@agentic-workspace/runtime/agent/chat-runner.js";
 import type { SurfaceRenderer } from "@agentic-workspace/runtime/agent/surface-panels.js";
+import { takeBack, type TakenBack } from "@agentic-workspace/runtime/agent/saved-conversation.js";
 import type { SavedWorkspaceOpening } from "@agentic-workspace/runtime/agent/saved-workspace.js";
 import { readingCard } from "@agentic-workspace/runtime/ui/reading-card.js";
 import { createWorkspace, dockId } from "@agentic-workspace/runtime/ui/workspace.js";
@@ -53,7 +54,7 @@ async function settled({ saved }: { readonly saved: { getStatus(): { readonly bu
   do await new Promise((resolve) => setTimeout(resolve, 1)); while (saved.getStatus().busy);
 }
 
-function room(script: readonly ScriptStep[], opening?: SavedWorkspaceOpening, geocoder: readonly PlaceCandidate[] = [STATION, ENTRANCE], layers: readonly LayerInfo[] = [CRIMES, BEATS], now?: () => Date) {
+function room(script: readonly ScriptStep[], opening?: SavedWorkspaceOpening, geocoder: readonly PlaceCandidate[] = [STATION, ENTRANCE], layers: readonly LayerInfo[] = [CRIMES, BEATS], now?: () => Date, taken?: TakenBack<SurfaceRenderer>) {
   const map = createFakeMap(layers, geocoder);
   map.rows = [[{ FID: 4, Primary_Ty: "SECRET-ROW" }]];
   const session = createMapSession(map);
@@ -66,7 +67,7 @@ function room(script: readonly ScriptStep[], opening?: SavedWorkspaceOpening, ge
     createSurface: () => { const surface = createHeadlessSurface(catalog.catalog); surfaces.push(surface); return surface; },
     createAgent: (_settings, hooks) => createAppAgent({ catalog, session, intent: "cases", model, ...hooks }),
     questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions), ...(now ? { now } : {}),
-    saved: { surfaces: [], sendUi: answerSendUi(catalog, session) }, keeps: { ...(opening ? { opening } : {}), catalogId: catalog.catalog.id, drafting: { sendUiOn: (own) => answerSendUi(catalog, own), writeTexts: (...given) => writeTexts(...given),
+    saved: { surfaces: [], sendUi: answerSendUi(catalog, session) }, keeps: { ...(opening ? { opening } : {}), ...(taken ? { taken } : {}), catalogId: catalog.catalog.id, drafting: { sendUiOn: (own) => answerSendUi(catalog, own), writeTexts: (...given) => writeTexts(...given),
       createSurface: (onAction) => {
         const surface = createHeadlessSurface(catalog.catalog);
         const pressed = surface.actions;
@@ -185,6 +186,7 @@ test("a workspace saved holds how it is made and nothing it showed: no row and n
     { calls: "send_ui", args: { change: { panel: "drawn", data: [{ id: "r4", query: { layer: "crimes", description: "Changed", ignoreFilter: true, where: "Year = 2016", outFields: ["Primary_Ty"], inputs: { area: { spatial: { drawn: true, distance: 1, units: "kilometers" } } } } }] } } },
   ], record);
   assert.equal(two.saved.getStatus().busy, true);
+  await settled(two);
   await two.runner.ask("find it again");
   assert.deepEqual(two.runner.getState().entries.filter((entry) => entry.kind === "error"), []);
   // Before the turn: nothing of the model, and each panel asked once, as it was last asked.
@@ -344,8 +346,8 @@ async function talked() {
   assert.deepEqual([one.panel("own").shows, one.panel("same").shows], [["r2"], ["r1"]]);
   return one;
 }
-const savedAgain = (record: WorkspaceRecord, script: readonly ScriptStep[] = [], layers?: readonly LayerInfo[]) => {
-  const two = room(script, record, undefined, layers);
+const savedAgain = (record: WorkspaceRecord, script: readonly ScriptStep[] = [], layers?: readonly LayerInfo[], taken?: TakenBack<SurfaceRenderer>) => {
+  const two = room(script, record, undefined, layers, undefined, taken);
   two.map.rows = [[{ FID: 2, Primary_Ty: "NOW" }]];
   return two;
 };
@@ -400,6 +402,37 @@ test("a conversation saved is the one opened again, with no model and nothing as
   assert.deepEqual(two.runner.getState().entries.filter((entry) => entry.kind === "user").slice(-1), [{ kind: "user", text: "Why these?", replyTo: { question: "list", answer: "Listed them." } }]);
 });
 
+test("a conversation is taken back from its record alone, whole before there is a map, and is only read until its workspace is set out: what is asked, pressed or shown meanwhile is done neither then nor after; the conversation goes on in the same entries, with nothing unsaved on the way", async () => {
+  const record = recordOf((await talked()).saved.content());
+  const catalog = answerCatalog();
+  const taken = takeBack<SurfaceRenderer>(record, {
+    catalogId: catalog.catalog.id, createSurface: () => createHeadlessSurface(catalog.catalog),
+    questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions),
+  });
+  const before = taken.transcript.getState();
+  assert.deepEqual([before.busy, before.opening, before.entries.at(-1)!.kind], [true, true, "divider"]);
+  const drawn = before.entries.find((entry) => entry.kind === "assistant" && entry.surface?.id === "turn-1") as unknown as { surface: { view: HeadlessSurface } };
+  assert.match(JSON.stringify(drawn.surface.view.tree()), /CHAT-ROW/);
+  assert.deepEqual(taken.drawnBy("turn-2")?.placed, { key: "own", title: "Own" });
+
+  const two = savedAgain(record, [{ says: "Those." }], undefined, taken);
+  const unsaved: boolean[] = [];
+  two.saved.subscribe(() => unsaved.push(two.saved.getStatus().unsaved));
+  await drawn.surface.view.click("all");
+  const pressed = drawn.surface.view.actions.at(-1)!;
+  await Promise.all([two.runner.ask("which?"), two.runner.click(pressed.name, pressed.context, pressed.surfaceId), two.runner.click("ask", { text: "Why these?" }, "turn-1"), two.runner.show("closed")]);
+  assert.equal(two.runner.getState().opening, true);
+  await settled(two);
+  const after = two.runner.getState();
+  assert.deepEqual([after.busy, after.opening, two.model.calls], [false, undefined, 0]);
+  assert.deepEqual(askedOf(two.map).map(({ where }) => where), ["Year = 2016", "Year = 2015"], "its open panels alone");
+  assert.deepEqual(two.workspace.getState().panels.map(({ key }) => key).sort(), ["own", "same"]);
+  assert.ok(before.entries.length === after.entries.length && before.entries.every((entry, index) => entry === after.entries[index]), "the same entries, none added");
+  assert.ok(unsaved.length > 0 && !unsaved.includes(true));
+  await two.runner.ask("which?");
+  assert.equal(two.model.calls, 1);
+});
+
 test("saved again and opened again a conversation is still the one it was, with one divider and none of the notes an opening makes; what is said since is unsaved, and a panel asked again on what it watches is not; a turn's ids go on from those there", async () => {
   const one = await talked();
   const record = recordOf(one.saved.content());
@@ -420,6 +453,7 @@ test("saved again and opened again a conversation is still the one it was, with 
   assert.equal(two.saved.getStatus().unsaved, false);
 
   const three = savedAgain(recordOf(two.saved.content()), [query({ description: "New" }), chat("r6", "Listed anew.")]);
+  await settled(three);
   await three.runner.ask("list anew");
   const { entries } = three.runner.getState();
   assert.deepEqual([entries.filter(({ kind }) => kind === "divider").length, entries.filter((entry) => entry.kind === "error")], [1, []]);
@@ -459,6 +493,7 @@ test("a panel closed is asked only as its user opens it, under the id it had, it
   await settled(four);
   assert.deepEqual(four.panel("w").shows, ["r2"]);
   const five = savedAgain(recordOf(four.saved.content()), [{ says: "So." }]);
+  await settled(five);
   await five.runner.ask("which?");
   assert.deepEqual(five.panel("w").shows, ["r2"]);
   assert.match(five.model.seen[0]!, /  r1 — Watched: a panel's[^\n]*its panel was asked again since, and shows r2 in its place/);

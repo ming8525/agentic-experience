@@ -93,6 +93,8 @@ Checked by `tests/workspace.test.ts` and `e2e/tests/conversation.spec.ts`.
 - An answer opened again is drawn as it was compiled, from its own data, never asked again nor checked against the map's layers of now;
   reading a record refuses one with what the catalog does not draw, no click answers, no address may be, or the record does not hold
   (`runtime/src/agent/kept-answers.ts`). An attachment's picture is fetched again as it is shown, never saved.
+- A conversation saved is shown before its map, from the record alone, and is only read until all of the workspace is put back: nothing pressed or
+  asked meanwhile is done, then or later. The conversation goes on in it, drawn once and staying where it is read (`takeBack`).
 - Its divider, and what an opening could not put back, are said once, made anew each opening and never saved.
 - What it is opened with is never unsaved, nor is the view, a dock folded, a tab shown or a panel asked again, each kept with it as it is saved.
 - It is stored apart from the apps, read back only through `parseWorkspaceRecord`, which refuses anything missing, malformed or

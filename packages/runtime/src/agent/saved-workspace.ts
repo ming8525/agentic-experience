@@ -6,7 +6,8 @@
  * conversation (`saved-conversation.ts`). Of a panel's results, only the ids. Nothing is saved by itself: the page asks for
  * what the workspace holds now (`content`), and says when it was kept (`kept`).
  *
- * Opened: the conversation first, which asks nothing, then the map, then each open panel made again from its queries with
+ * Opened: the conversation first, taken back from the record before there is a map (`takeBack`) and only read until all of it
+ * is set out, then the map, then each open panel made again from its queries with
  * what its user had set, through the same checks as any surface (`saved-surfaces.ts`), its results under the ids they had,
  * then the layout. One closed is asked again only as it is opened again. One that cannot be, or whose filter could not be put
  * back, which would show other features than it did, stays in its slot saying why: kept as it was when saved again,
@@ -26,7 +27,7 @@ import type { WorkspaceContent, WorkspaceHand, WorkspacePanel, WorkspaceRecord }
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { capturePanel, type HeldSurface } from "@agentic-workspace/app-agent/surface-kernel.js";
 import type { ClosedPanel, Panel, Workspace } from "../ui/workspace.js";
-import type { ConversationKeeping } from "./saved-conversation.js";
+import type { ConversationKeeping, TakenBack } from "./saved-conversation.js";
 import { makeSurface } from "./saved-surfaces.js";
 import { createAppDraft, type AppDraft, type DraftingWith, type PanelToSave } from "./app-draft.js";
 import { shownBy, showsOf, type ConversationSurface, type SurfacePanels, type SurfaceRenderer } from "./surface-panels.js";
@@ -100,12 +101,14 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   readonly panels: SurfacePanels<S>;
   readonly answers: Map<string, ConversationSurface>;
   readonly transcript: Pick<Transcript<S>, "append" | "getState" | "setBusy" | "subscribe">;
-  readonly conversation: ConversationKeeping<S>;
+  readonly conversation: ConversationKeeping;
   readonly sendUi: SendUi;
   /** What an app of its panels is drafted with. */
   readonly drafting: DraftingWith;
   /** The workspace to open; a new one without it. */
   readonly opening?: SavedWorkspaceOpening;
+  /** Why its conversation could not be taken back whole, if it could not. */
+  readonly taken: Pick<TakenBack<S>, "failure">;
   /** Opens or shows the panel on a key, as the chat's note of it does. */
   show(key: string): Promise<void>;
 }): KeptWorkspace {
@@ -113,6 +116,8 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   let disposed = false;
   let made = 0;
   let asking = 0;
+  /** The workspace is being set out: what differs from what was kept is not its user's doing. */
+  let settingOut = opening !== undefined;
   /** Why the opening failed part way. */
   let failure: string | undefined;
 
@@ -170,7 +175,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
     const busy = transcript.getState().busy || panels.asking() || asking > 0;
     if (failure !== undefined) return { busy, unsaved: false, lost: [], failed: failure };
     const now = compared();
-    return { busy, unsaved: now.held !== last.held || now.layout !== last.layout || now.said !== last.said, lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
+    return { busy, unsaved: !settingOut && (now.held !== last.held || now.layout !== last.layout || now.said !== last.said), lost: lost(), ...(workspace.getState().panels.length === 0 ? { empty: true as const } : {}) };
   };
   let status = read();
   function changed(): void {
@@ -203,9 +208,10 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
   }
 
   async function open({ state, panels: list, closed, layout, hand, conversation: said, savedAt }: SavedWorkspaceOpening): Promise<void> {
-    transcript.setBusy(true);
+    if (!transcript.getState().opening) transcript.setBusy(true);
     try {
-      conversation.recall(said, state.places, savedAt);
+      if (options.taken.failure !== undefined) throw options.taken.failure;
+      session.saved.recall(state.places, said.results, savedAt);
       await session.saved.restore(state);
       const surfaces: string[] = [];
       const failed: ClosedPanel[] = [];
@@ -232,6 +238,7 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       failure = reasonOf(error);
       if (!disposed) transcript.append({ kind: "error", text: `The workspace was not opened whole: ${failure}. What was saved is unchanged; open it again.` });
     } finally {
+      settingOut = false;
       transcript.setBusy(false);
       changed();
     }

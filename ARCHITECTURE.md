@@ -49,7 +49,7 @@ app-agent   the app's model at work, with no page: surface-kernel (capture, open
             surface-agent and surface-prompt (the surface agent, which makes saved surfaces), surface-turn (the harness both run on: tools, send_ui and its repair),
             prompt-rules (the rules both prompts share, written once), answer-checks (send_ui's checks), answer-catalog (the app's catalog, as the model is told it), surface-maker (one surface made or changed, for the builder or a panel saved as an app, its inputs tried), surface-change (what a panel changed for its app is to ask, and what is sent held to it), app-texts (one request for the words of an app saved from a workspace)
 runtime     MapApp (workspace + chat, or the Design view), app-stage (one stage at a time on the map: its own workspace, the map reset around a Live run), chat-runner (one surface per turn), surface-panels (set out, marked, asked again),
-            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), saved-conversation (its conversation, kept and taken back), kept-answers (what a kept answer is held to), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
+            saved-surfaces (the layout opened, reopened), saved-workspace (a workspace's content to save, opened again, what is unsaved or lost), saved-conversation (its conversation, kept, and taken back before its map), kept-answers (what a kept answer is held to), app-draft (its panels as an app, for its author to look over), surface-preview (a changed one shown before it is used), design-view (the draft's surfaces set out, kept while unchanged), arrangement (layout ⇄ dockview)
 builder     BuilderPage: the builder conversation on the left (an app written whole with writeApp, its surfaces made into the draft, then changed part by part, each change undoable;
             surfaces drafted by the surface agent), the app itself on the right, in Design (as saved, arranged by hand) or Live (run afresh, never saved); AppsPage.
             Its agent: builder-agent.ts the turn, its tools builder-tools.ts, the surfaces they make builder-surfaces.ts, the app written
@@ -455,8 +455,14 @@ The conversation (`runtime/agent/saved-conversation.ts`) is kept as its transcri
 title and the ids it was answered with, a question which reading was meant by its place among those asked. The results are the session's to choose (`map/src/session/recall.ts`):
 with their rows, those a chat answer draws or its buttons name, what replies, "these", the sets shown apart and what is kept of earlier questions name, and the latest eight, but none a panel
 showed unless a chat answer draws it. Such a one is kept as lapsed (`LapsedResult`): what it was, how it was asked, and the id its panel showed since. Row conditions leave out the place
-they share. Opened, the results and the transcript go first, asking nothing; then the map; then each panel, whose queries take back their ids (`MapSession.replay`'s `as`). Ids are never
+they share. Opened, the transcript goes first, asking nothing (below); then its results; then the map; then each panel, whose queries take back their ids (`MapSession.replay`'s `as`). Ids are never
 given twice (`next`). An answer's data model is made again from its results, as it was at first, and its `/layers` from the record. The store holds a record to `checkKeptAnswers` as it reads and writes it.
+
+It is shown before its map. `MapApp` takes it back from the record alone (`takeBack`), with no session, into a transcript that says it is opening (`ChatState.opening`):
+`ChatView` offers no composer, `holdButtons` makes its surfaces' buttons inert, and the runner drops what is pressed or asked. The run on the map is handed the same transcript,
+surfaces and catalog (`EarlierChat.goOn`): it puts the opening above, as that names the map's layers, answers the surfaces' events, fetches their pictures, and ends the opening once the
+panels are set out. A map that failed and is tried again finds it unused. Nothing is drawn twice, as an entry is keyed by itself, and what is read stays in place, whatever is put in or
+grows above (`chat/reading-place.ts`). A workspace with nothing said waits for its map as a new one does.
 
 The first save replaces the address, so the page is keyed by its history entry (`useEntry`), not its address, and stays.
 

@@ -26,7 +26,7 @@
  */
 
 import { componentsOf, eventNames } from "@agentic-workspace/a2ui/tree.js";
-import { askedText, createTranscript, turnHooks, type AnswerExample, type AnswerQuote, type ChatEntry, type ChatSource, type Conditions, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
+import { askedText, turnHooks, type AnswerExample, type AnswerQuote, type ChatEntry, type ChatSource, type Conditions, type TurnHooks } from "@agentic-workspace/chat/transcript.js";
 import type { ConnectionSettings } from "@agentic-workspace/core/model/dialogue-safety.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { reportReadingQuestion } from "@agentic-workspace/core/model/surface-measures.js";
@@ -46,7 +46,7 @@ import { createSurfacePanels, type ConversationSurface, type SurfaceRenderer } f
 import type { TurnLayout } from "@agentic-workspace/app-agent/app-prompt.js";
 import { createSavedSurfaces, type AppSurfaces } from "./saved-surfaces.js";
 import type { DraftingWith } from "./app-draft.js";
-import { createConversationKeeping, type QuestionCard } from "./saved-conversation.js";
+import { createConversationKeeping, takeBack, type TakenBack } from "./saved-conversation.js";
 import { createSavedWorkspace, type SavedWorkspace, type SavedWorkspaceOpening } from "./saved-workspace.js";
 import { DRAW_ACTION, RUN_ACTION, SUGGEST_ACTION } from "@agentic-workspace/app-agent/surface-inputs.js";
 
@@ -70,7 +70,7 @@ export interface ChatRunnerOptions<S extends SurfaceRenderer> {
   /** The app's saved surfaces, where the ones it opens with go (`layout`), and what they are compiled and checked by, as a turn's are. */
   readonly saved?: AppSurfaces;
   /** The workspace may be saved (`saved-workspace.ts`), as a user's own is and an app's is not; `opening`: the saved one it starts as. */
-  readonly keeps?: { readonly opening?: SavedWorkspaceOpening; readonly drafting: DraftingWith; /** The catalog its answers are drawn from, by id. */ readonly catalogId: string };
+  readonly keeps?: { readonly opening?: SavedWorkspaceOpening; /** Its conversation, where the page took it back to be read before the map: this one goes on in it. */ readonly taken?: TakenBack<S>; readonly drafting: DraftingWith; /** The catalog its answers are drawn from, by id. */ readonly catalogId: string };
   readonly now?: () => Date;
 }
 
@@ -101,11 +101,19 @@ export interface ChatRunner<S extends SurfaceRenderer = SurfaceRenderer> extends
 export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerOptions<S>): ChatRunner<S> {
   const { session, schema } = options;
   const layerOf = (result: string) => session.results.get(result)?.layerId;
-  const transcript = createTranscript<S>();
+  const { workspace } = options;
+  const keeps = workspace && options.saved ? options.keeps : undefined;
+  const taken = keeps?.taken ?? takeBack<S>(keeps?.opening, { catalogId: options.keeps?.catalogId ?? "", createSurface: () => options.createSurface(), questionCard: options.questionCard });
+  /**
+   * `asking`: the Host's questions, by the surface each is drawn on: what it asks, what has been chosen of each, and the reply
+   * the turn that asked was, which its answer is too. Open until the user's next message, whether chosen there or typed.
+   * `references`: result ids restart at r1 in every session, so only this runner can resolve its own answers.
+   */
+  const { transcript, cards: asking, references } = taken;
   const { append } = transcript;
+  /** A saved conversation is read, not used, until its workspace is set out: nothing pressed or asked meanwhile is done, then or later. */
+  const readOnly = () => transcript.getState().opening === true;
   const now = () => (options.now?.() ?? new Date()).toISOString();
-  // Result ids restart at r1 in every session. Only this runner can resolve its own answers.
-  const references = new WeakMap<AnswerQuote, readonly string[]>();
   // Read as the answer is drawn, while its results are the ones it was asked with.
   const starts = new WeakMap<AnswerExample, SurfaceStart>();
   let agent: { readonly connection: ConnectionSettings; readonly agent: Promise<AppAgent> } | undefined;
@@ -113,14 +121,8 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   let openingView: S | undefined;
   /** What each answer's surface was given, so it can be drawn again in a panel. */
   const answers = new Map<string, ConversationSurface>();
-  /**
-   * The Host's questions, by the surface each is drawn on: what it asks, what has been chosen of each, and the reply the
-   * turn that asked was, which its answer is too. Open until the user's next message, whether chosen there or typed.
-   */
-  const asking = new Map<string, QuestionCard<S>>();
   /** What each question was answered with: the Host's words for the choice, or what the user typed next. */
   const replies = new Map<ReadingQuestion, string>();
-  const { workspace } = options;
   const panels = createSurfacePanels({ session, workspace, answers, createSurface: () => options.createSurface() });
   /** The conversation's life: ended, a turn running is abandoned at once. */
   const life = new AbortController();
@@ -134,7 +136,9 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     openingView = view;
     view.ingest(options.opening.messages);
     // No text, so it is not a sentence the next turn carries.
-    append({ kind: "assistant", text: "", surface: { id: options.opening.id, view } });
+    const entry: ChatEntry<S> = { kind: "assistant", text: "", surface: { id: options.opening.id, view } };
+    taken.once.add(entry);
+    transcript.prepend(entry);
   }
   // Set out after the opening, which is the conversation's first answer.
   const saved = createSavedSurfaces({
@@ -142,12 +146,9 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     ...(options.saved ? { saved: options.saved } : {}),
   });
 
-  const conversation = createConversationKeeping({
-    session, transcript, answers, cards: asking, references, catalogId: options.keeps?.catalogId ?? "",
-    createSurface: () => options.createSurface(), questionCard: options.questionCard,
-  });
-  const kept = options.keeps && workspace && options.saved ? createSavedWorkspace({
-    session, workspace, panels, answers, transcript, conversation, sendUi: options.saved.sendUi, drafting: options.keeps.drafting, show, ...(options.keeps.opening ? { opening: options.keeps.opening } : {}),
+  const conversation = createConversationKeeping({ session, answers, taken });
+  const kept = keeps && workspace && options.saved ? createSavedWorkspace({
+    session, workspace, panels, answers, transcript, conversation, taken, sendUi: options.saved.sendUi, drafting: keeps.drafting, show, ...(keeps.opening ? { opening: keeps.opening } : {}),
   }) : undefined;
 
   // A saved conversation goes on where it was: its turns are counted on, and its opening no longer invites the first.
@@ -221,6 +222,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
 
   /** `said`: what the next turns are told instead of `text`, the Host's words for a choice on its question. */
   async function ask(text: string, replyTo?: AnswerQuote, said?: string): Promise<void> {
+    if (readOnly()) return;
     await Promise.all([saved.ready(), kept?.ready()]);
     if (transcript.getState().busy || life.signal.aborted) return;
     // A question stands until the user's next message, chosen on it or not.
@@ -343,7 +345,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
   }
 
   async function show(key: string): Promise<void> {
-    if (!workspace || life.signal.aborted) return;
+    if (!workspace || life.signal.aborted || readOnly()) return;
     const { panels: open, closed } = workspace.getState();
     if (open.some((panel) => panel.key === key)) { workspace.show(key); return; }
     const slot = closed.find((each) => each.key === key);
@@ -371,6 +373,7 @@ export function createChatRunner<S extends SurfaceRenderer>(options: ChatRunnerO
     report: append,
     startOf: (example) => starts.get(example),
     async click(name, context, surfaceId) {
+      if (readOnly()) return;
       // A panel's Run asks it again with what its user chose, with no model.
       if (name === RUN_ACTION) {
         if (!surfaceId || !panels.run(surfaceId, context)) append({ kind: "error", text: "Run was pressed on a surface no panel shows, so nothing was asked." });
