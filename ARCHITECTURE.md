@@ -481,7 +481,7 @@ changes the browser's address before anyone can be asked, so the address the pag
 back to its entry, as one that waits does until it may go: an address replaced meanwhile is that entry's. A sign-in that runs out under a page is made again in a modal over it (`SignInAgain`, `apps/app/src/main.tsx`): the page is not unmounted, and
 `readConnection` then gives other settings, by which the runners make their agent again.
 
-Saving a workspace as an app (`runtime/agent/app-draft.ts`, `apps/app/src/SaveAsApp.tsx`): a draft is begun of the open panels, each its answer's surface with the
+Saving a workspace as an app (`runtime/agent/app-draft.ts`, `apps/app/src/ShareAsApp.tsx`): a draft is begun of the open panels, each its answer's surface with the
 result each of its data shows now, and the author's choices are kept in it alone. Each is captured by the kernel twice, with the filter its results ran inside
 (`MapResult.ranInside`) written into its queries and without it: why it cannot be saved is read apart from its fixed days (`others`, `dates`), and a filter that cannot
 be written, or brings what cannot be saved, leaves only without it. A where clause is joined as the session joined it, and a place that is another layer's features becomes the
@@ -498,6 +498,9 @@ surface agent on the panel as it would be saved, with those queries and what to 
 they raise no question; `accept` compares what is sent, then what is captured, with the plan. The one round of advice is spent on words still saying what is no longer fixed, not on
 the surface's measure. The draft opens what comes back in `surface-preview.ts`, a workspace and still session of its own, which also holds the results that saving it
 is checked against; its own choices (`Held`) stay apart from the panel's, so undoing is letting the change go.
+
+The dialog closed, the page keeps the draft. Asked for again, `draftApp` gives it back where its panels are the same (`resume`: the same surfaces, given the same and
+inside the same filter, whatever they show), taking the layout and the chat's name as they are now; else it begins another with the author's own title, intent and starters (`words`).
 
 Saved, the layout is the workspace's less the panels left out (`surfacesKept`). Open app is an
 ordinary link to `/?app=id` with `rel="opener"`: the browser copies the tab's `sessionStorage` to the new one, so it is signed in, and each refreshes for itself.

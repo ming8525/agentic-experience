@@ -8,7 +8,7 @@ import { ANY_ARGUMENTS, ContractTool } from "@agentic-workspace/core/model/tool-
 import { coverageOf, INTERACTION_KINDS, type InteractionKind } from "@agentic-workspace/app-agent/surface-interactions.js";
 import {
   APP_CATALOGS, EDGE_SIDES, MAP_CORNERS, checkCatalogs, checkGuidance, checkIntent, checkLayout, checkStarters, checkTitle, MAX_INTENT_CHARACTERS,
-  MAX_STARTER_CHARACTERS, MAX_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_SURFACES, MAX_SURFACES, type LayoutNode,
+  MAX_STARTER_CHARACTERS, MAX_STARTERS, MAX_WRITTEN_STARTERS, MIN_STARTERS, MAX_TITLE_CHARACTERS, MAX_OPEN_SURFACES, MAX_SURFACES, type LayoutNode,
 } from "@agentic-workspace/definition/app-definition.js";
 import {
   checkPanelAt, checkPanelSize, describeLayout, layoutKeys, MAX_SHARE, MIN_SHARE, movedPanel, resizedPanel, surfacePutBack, surfacesKept, NEW_PANE,
@@ -146,7 +146,7 @@ export function createBuilderTools(context: BuilderContext, { draftSurfaces, wri
         type: "object",
         properties: {
           intent: { type: "string", maxLength: MAX_PLAN_INTENT, description: `What the app is for and for whom, in the author's language: the card's summary in two or three sentences, at most ${MAX_PLAN_INTENT} characters, not the intent writeApp writes once it is built.` },
-          starters: { type: "array", minItems: MIN_STARTERS, maxItems: MAX_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS }, description: "The questions the app opens with." },
+          starters: { type: "array", minItems: MIN_STARTERS, maxItems: MAX_WRITTEN_STARTERS, items: { type: "string", maxLength: MAX_STARTER_CHARACTERS }, description: "The questions the app opens with." },
           surfaces: {
             type: "array", minItems: 1, maxItems: MAX_OPEN_SURFACES,
             description: "The surfaces the app opens with, in order.",

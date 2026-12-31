@@ -57,7 +57,7 @@ export function AppsPage({ store, connection }: { readonly store: AppStore; read
         </p>
         {imported && <p className={imported.refused ? "dialogue-error" : "subtle"} role={imported.refused ? "alert" : "status"}>{imported.said}</p>}
         {apps.length === 0
-          ? <p className="subtle">No apps are saved in this browser yet. Make one from a chat with open panels, with Save as app, or import one from a file another browser exported.</p>
+          ? <p className="subtle">No apps are saved in this browser yet. Make one from a chat with open panels, with Share as app, or import one from a file another browser exported.</p>
           : (
             <ul className="apps-list">
               {apps.map((entry) => {

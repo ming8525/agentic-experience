@@ -79,8 +79,11 @@ export interface SavedWorkspace {
   retry(item: LostItem): Promise<void>;
   /** Lets go of something lost: it is kept no more, and a panel asked inside a filter may then be opened without it. */
   remove(item: LostItem): void;
-  /** An app begun of the panels open now, for its author to look over (`app-draft.ts`): nothing of the workspace changes. */
-  draftApp(app: Parameters<typeof createAppDraft>[0]["app"]): AppDraft;
+  /**
+   * An app begun of the panels open now, for its author to look over (`app-draft.ts`): nothing of the workspace changes.
+   * `earlier`, one begun before, is gone on with where the panels are as they were; else what its author wrote of the app is taken from it.
+   */
+  draftApp(app: Parameters<typeof createAppDraft>[0]["app"], earlier?: AppDraft): AppDraft;
 }
 
 /** A saved workspace to open, with when it was saved. */
@@ -335,15 +338,16 @@ export function createSavedWorkspace<S extends SurfaceRenderer>(options: {
       return sameView(now.view, look.view) && JSON.stringify(now.hand) === JSON.stringify(look.hand) ? undefined : now;
     },
     keptLeft(kept) { look = kept; },
-    draftApp(app) {
+    draftApp(app, earlier) {
       const { panels: open, layout } = workspace.getState();
-      return createAppDraft({
-        session, sendUi, app, by: options.drafting, ...(layout ? { layout } : {}),
+      const of = {
+        session, app, ...(layout ? { layout } : {}),
         panels: open.map((panel): PanelToSave => {
           const held = shownBy(panel, answers.get(panel.from)!);
           return { key: panel.key, title: panel.title, ...(panel.icon ? { icon: panel.icon } : {}), surface: panel.surface, held, given: new Map(Object.entries(panels.inputsSet(panel))) };
         }),
-      });
+      };
+      return earlier?.resume(of) ? earlier : createAppDraft({ ...of, sendUi, by: options.drafting, ...(earlier ? { words: earlier.words() } : {}) });
     },
     firstAsked: () => transcript.getState().entries.find((entry) => entry.kind === "user")?.text,
     reopen,

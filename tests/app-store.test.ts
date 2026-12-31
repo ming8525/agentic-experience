@@ -89,8 +89,8 @@ test("a definition that would have to be guessed about is refused before it is s
   refused({ ...CHICAGO, guidance: null }, /guidance must be text/);
   refused({ ...CHICAGO, catalogs: ["format", "charts"] }, /names "charts", which there is no catalog for; there are: chart, format\./);
   refused({ ...CHICAGO, catalogs: ["format", "format"] }, /names format more than once/);
-  refused({ ...CHICAGO, starters: ["a", "b", "c", "d"] }, /4 questions; an app opens with 1 to 3/);
-  refused({ ...CHICAGO, starters: [] }, /0 questions; an app opens with 1 to 3/);
+  refused({ ...CHICAGO, starters: ["a", "b", "c", "d", "e", "f"] }, /6 questions; an app opens with 1 to 5/);
+  refused({ ...CHICAGO, starters: [] }, /0 questions; an app opens with 1 to 5/);
   refused({ ...CHICAGO, starters: ["哪里最多？", " "] }, /starters\[1\] is not a question/);
   refused({ ...CHICAGO, starters: ["哪里最多？", "哪里最多？ "] }, /more than once/);
   const entry = { id: "d1", query: { layer: "crimes", description: "各类型" } };
