@@ -1,8 +1,7 @@
 /**
- * Choosing a web map, on a page (`MapChoice`) or in a modal (`MapPicker`): the
- * user's own web maps on the signed-in portal, newest first, as cards, with a
- * keyword search, and an item id for anything else (a colleague's map, a
- * public one).
+ * Choosing a web map: the user's own web maps on the signed-in portal, newest first, as cards (`MapCards`, which the
+ * home page draws a few of), and in a modal (`MapPicker`) with a keyword search, and an item id for anything else (a
+ * colleague's map, a public one).
  *
  * A card's thumbnail is fetched with the token in its header and drawn from the
  * image returned, through an object URL; an `<img>` is never given the portal's
@@ -17,26 +16,21 @@ import { fetchThumbnail, searchMyWebMaps, type WebMapSummary } from "./web-maps.
 
 const ITEM_ID = /^[0-9a-f]{32}$/i;
 
-type Listing =
+export type Listing =
   | { readonly phase: "loading" }
   | { readonly phase: "ready"; readonly maps: readonly WebMapSummary[] }
   | { readonly phase: "failed"; readonly error: string };
 
-export interface MapChoiceProps {
+interface MapChoiceProps {
   readonly connection: ModelConnection;
   /** The map open now, marked among the cards. */
   readonly current?: string | null;
-  readonly searchField?: RefObject<HTMLInputElement | null>;
   onChoose(itemId: string): void;
 }
 
-/** The search, the cards and the item id, filling whatever holds them: the cards scroll. */
-export function MapChoice({ connection, current = null, searchField, onChoose }: MapChoiceProps) {
-  const [keyword, setKeyword] = useState("");
-  const [searched, setSearched] = useState("");
+/** The user's web maps matching `searched`, newest first. */
+export function useMyWebMaps(connection: ModelConnection, searched = ""): Listing {
   const [listing, setListing] = useState<Listing>({ phase: "loading" });
-  const [itemId, setItemId] = useState("");
-
   useEffect(() => {
     const settings = connection.read();
     if (!settings || !connection.portal) {
@@ -52,11 +46,42 @@ export function MapChoice({ connection, current = null, searchField, onChoose }:
       });
     return () => abort.abort();
   }, [searched, connection.portal]);
+  return listing;
+}
+
+/** Web maps as cards, each chosen with a click. */
+export function MapCards({ connection, maps, current = null, onChoose }: MapChoiceProps & { readonly maps: readonly WebMapSummary[] }) {
+  return (
+    <ul className="map-picker-list">
+      {maps.map((map) => (
+        <li key={map.id}>
+          <button type="button" className="map-card" aria-current={map.id === current ? "true" : undefined} onClick={() => onChoose(map.id)}>
+            <Thumbnail connection={connection} map={map} />
+            <span className="map-card-title">{map.title}</span>
+            <span className="map-card-meta">{map.owner}</span>
+            <span className="map-card-meta">
+              {map.modified ? new Date(map.modified).toLocaleDateString() : ""}
+              <span className="map-card-access">{ACCESS[map.access] ?? map.access}</span>
+            </span>
+            {map.id === current && <span className="map-card-current">Current map</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The search, the cards and the item id, filling the modal: the cards scroll. */
+function MapChoice({ connection, current = null, searchField, onChoose }: MapChoiceProps & { readonly searchField: RefObject<HTMLInputElement | null> }) {
+  const [keyword, setKeyword] = useState("");
+  const [searched, setSearched] = useState("");
+  const listing = useMyWebMaps(connection, searched);
+  const [itemId, setItemId] = useState("");
 
   return (
     <div className="map-choice a2ui-light">
       <form className="map-picker-search" onSubmit={(event) => { event.preventDefault(); setSearched(keyword.trim()); }}>
-        <input ref={searchField ?? null} type="search" aria-label="Search your web maps" placeholder="Search your web maps" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+        <input ref={searchField} type="search" aria-label="Search your web maps" placeholder="Search your web maps" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
         <button type="submit" className="secondary-button">Search</button>
       </form>
       <div className="map-picker-results">
@@ -64,24 +89,7 @@ export function MapChoice({ connection, current = null, searchField, onChoose }:
         {listing.phase === "failed" && <p className="dialogue-error" role="alert">{listing.error}</p>}
         {listing.phase === "ready" && (listing.maps.length === 0
           ? <p className="subtle">{searched ? `None of your web maps match "${searched}".` : "You have no web maps on this portal."}</p>
-          : (
-            <ul className="map-picker-list">
-              {listing.maps.map((map) => (
-                <li key={map.id}>
-                  <button type="button" className="map-card" aria-current={map.id === current ? "true" : undefined} onClick={() => onChoose(map.id)}>
-                    <Thumbnail connection={connection} map={map} />
-                    <span className="map-card-title">{map.title}</span>
-                    <span className="map-card-meta">{map.owner}</span>
-                    <span className="map-card-meta">
-                      {map.modified ? new Date(map.modified).toLocaleDateString() : ""}
-                      <span className="map-card-access">{ACCESS[map.access] ?? map.access}</span>
-                    </span>
-                    {map.id === current && <span className="map-card-current">Current map</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ))}
+          : <MapCards connection={connection} maps={listing.maps} current={current} onChoose={onChoose} />)}
       </div>
       <footer className="map-picker-foot">
         <form
@@ -108,7 +116,9 @@ export function MapChoice({ connection, current = null, searchField, onChoose }:
   );
 }
 
-export interface MapPickerProps extends Omit<MapChoiceProps, "searchField"> {
+export interface MapPickerProps extends MapChoiceProps {
+  /** What the map is chosen for, where that needs saying. */
+  readonly title?: string;
   /** Where focus goes back to when the modal closes. */
   readonly returnFocus: RefObject<HTMLElement | null>;
   onClose(): void;
@@ -116,7 +126,7 @@ export interface MapPickerProps extends Omit<MapChoiceProps, "searchField"> {
 
 const FOCUSABLE = "button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex='-1'])";
 
-export function MapPicker({ returnFocus, onClose, ...choice }: MapPickerProps) {
+export function MapPicker({ title = "Choose a web map", returnFocus, onClose, ...choice }: MapPickerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
 
@@ -155,7 +165,7 @@ export function MapPicker({ returnFocus, onClose, ...choice }: MapPickerProps) {
     >
       <div className="map-picker-content">
         <header className="map-picker-head">
-          <h2 id="map-picker-title">Choose a web map</h2>
+          <h2 id="map-picker-title">{title}</h2>
           <button type="button" className="shell-icon-button" aria-label="Close" title="Close" onClick={onClose}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </button>
@@ -169,7 +179,7 @@ export function MapPicker({ returnFocus, onClose, ...choice }: MapPickerProps) {
 const ACCESS: Record<string, string> = { private: "Private", shared: "Shared", org: "Organization", public: "Public" };
 
 /** The map's thumbnail, from the image fetched with the header; a placeholder until then, or if there is none. */
-function Thumbnail({ connection, map }: { readonly connection: ModelConnection; readonly map: WebMapSummary }) {
+export function Thumbnail({ connection, map }: { readonly connection: ModelConnection; readonly map: Pick<WebMapSummary, "id" | "thumbnail"> }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     const settings = connection.read();

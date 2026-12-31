@@ -1,7 +1,7 @@
 /**
- * One document: a new workspace, the workspaces, the apps list, every app and the builder.
+ * One document: the home page, a workspace, the workspaces, the apps list, every app and the builder.
  *
- *   /                 New workspace: choosing its map
+ *   /                 home: recent workspaces, and maps to start a new one on
  *   /workspace?webmap=…  a new workspace on a map (`&portal=`, `&catalogs=`)
  *   /workspace?id=…   a saved workspace, the signed-in account's own
  *   /workspaces       the workspaces that account saved in this browser
@@ -32,8 +32,8 @@ import type { WorkspaceOwner } from "@agentic-workspace/definition/workspace-rec
 import { LoginPage, useModelConnection, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
 import { addressOf, followLink, navigate, useAddress, useEntry } from "@agentic-workspace/web/navigation.js";
 import "@agentic-workspace/web/styles.css";
+import { HomePage } from "./HomePage.js";
 import { NavShell } from "./NavShell.js";
-import { NewWorkspacePage } from "./NewWorkspacePage.js";
 
 const store = createAppStore(localStorage);
 
@@ -143,14 +143,14 @@ function Page({ connection, owner }: { readonly connection: ModelConnection; rea
   switch (address.pathname) {
     case "/":
       if (app) return <SavedApp id={app} connection={connection} />;
-      return <NavShell at="/"><NewWorkspacePage connection={connection} /></NavShell>;
+      return <NavShell at="/" connection={connection}><HomePage owner={owner} connection={connection} /></NavShell>;
     case "/workspace":
       // Another map is another workspace, begun afresh; one just saved, whose address is replaced, is the same.
-      return <NavShell at="/workspace"><WorkspacePage key={entry} search={address.search} apps={store} owner={owner} connection={connection} /></NavShell>;
+      return <NavShell at="/workspace" connection={connection}><WorkspacePage key={entry} search={address.search} apps={store} owner={owner} connection={connection} /></NavShell>;
     case "/workspaces":
-      return <NavShell at="/workspaces"><WorkspacesPage owner={owner} connection={connection} /></NavShell>;
+      return <NavShell at="/workspaces" connection={connection}><WorkspacesPage owner={owner} connection={connection} /></NavShell>;
     case "/apps":
-      return <NavShell at="/apps"><AppsPage store={store} connection={connection} /></NavShell>;
+      return <NavShell at="/apps" connection={connection}><AppsPage store={store} connection={connection} /></NavShell>;
     case "/build":
       return <BuilderPage connection={connection} store={store} appId={app} />;
     default:

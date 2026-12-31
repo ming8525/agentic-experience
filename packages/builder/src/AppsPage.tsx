@@ -50,14 +50,14 @@ export function AppsPage({ store, connection }: { readonly store: AppStore; read
         <span className="stage-label">Apps</span>
         <ConnectionBadge connection={connection} />
       </header>
-      <section className="apps-page">
+      <section className="page-body">
         <p className="apps-commands">
           <button type="button" className="secondary-button" onClick={() => picker.current?.click()}>Import app…</button>
           <input ref={picker} type="file" accept=".json,application/json" hidden aria-label="App file to import" onChange={(event) => void importApp(event)} />
         </p>
         {imported && <p className={imported.refused ? "dialogue-error" : "subtle"} role={imported.refused ? "alert" : "status"}>{imported.said}</p>}
         {apps.length === 0
-          ? <p className="subtle">No apps are saved in this browser yet. Import one from a file another browser exported.</p>
+          ? <p className="subtle">No apps are saved in this browser yet. Make one from a workspace, with Save as app, or import one from a file another browser exported.</p>
           : (
             <ul className="apps-list">
               {apps.map((entry) => {

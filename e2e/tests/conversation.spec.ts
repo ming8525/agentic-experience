@@ -1300,7 +1300,7 @@ test("a named place is found with one unstored geocode, and features near it are
   expect(stubs.aborted, "no batch geocode, nothing else unanswered").toEqual([]);
 });
 
-test("New workspace chooses a map with no model call; once something is asked, every way out of the workspace asks first, and refused, all of it stays; not started, none does", async ({ page }) => {
+test("the home page and New workspace each start a workspace on a map with no model call; once something is asked, every way out of the workspace asks first, and refused, all of it stays; not started, none does", async ({ page }) => {
   const stubs = await stub(page, { model: [{ say: "Theft is the most common." }], modelDelayMs: 1_500 });
   await seedCredential(page);
   // Each question asked, and how it is answered: refused until said otherwise.
@@ -1309,11 +1309,17 @@ test("New workspace chooses a map with no model call; once something is asked, e
   page.on("dialog", (dialog) => { asked.push(dialog.type()); void (leave ? dialog.accept() : dialog.dismiss()); });
   const nav = page.getByRole("navigation", { name: "Main" });
   const composer = page.getByRole("textbox", { name: "Ask about this map" });
-  const choose = page.getByRole("heading", { name: "Choose a web map" });
+  const home = page.getByRole("heading", { name: "Ask your map anything" });
+  const picker = page.getByRole("dialog", { name: "New workspace: choose a web map" });
   const here = /\/workspace\?webmap=[0-9a-f]{32}$/;
 
   await page.goto("/workspace");
   await expect(page, "no map, no workspace").toHaveURL(/:\d+\/$/);
+  await expect(page.getByRole("heading", { name: "Recent workspaces" }), "none is saved").toHaveCount(0);
+  await expect(page.locator(".map-card")).toHaveCount(2);
+  await page.getByRole("button", { name: "Browse all maps" }).click();
+  await expect(picker.locator(".map-card")).toHaveCount(2);
+  await page.keyboard.press("Escape");
   await page.locator(".map-card").first().click();
   await expect(page).toHaveURL(here);
   await expect(composer).toBeEnabled();
@@ -1323,8 +1329,8 @@ test("New workspace chooses a map with no model call; once something is asked, e
   expect([navBox.width, body.x]).toEqual([48, 48]);
 
   // Not started: left without a word, back again, and to another map from its title.
-  await nav.getByRole("link", { name: "New workspace" }).click();
-  await expect(choose).toBeVisible();
+  await nav.getByRole("link", { name: "Home" }).click();
+  await expect(home).toBeVisible();
   await page.goBack();
   await expect(composer).toBeEnabled();
   await page.getByRole("button", { name: /^Map: / }).click();
@@ -1338,7 +1344,7 @@ test("New workspace chooses a map with no model call; once something is asked, e
   // Asked, its answer still on its way.
   await ask(page, "Which type of case is most common?");
   await expect(page.locator(".chat-user")).toBeVisible();
-  await nav.getByRole("link", { name: "New workspace" }).click();
+  await nav.getByRole("link", { name: "Home" }).click();
   expect(asked).toEqual(["confirm"]);
   await expect(page.getByText("Theft is the most common.")).toBeVisible();
 
@@ -1351,8 +1357,8 @@ test("New workspace chooses a map with no model call; once something is asked, e
   };
   await page.evaluate(() => history.back());
   await stays(2, "confirm");
-  await page.getByRole("button", { name: /^Map: / }).click();
-  await page.locator('.map-card:not([aria-current="true"])').first().click();
+  await nav.getByRole("button", { name: "New workspace" }).click();
+  await picker.locator(".map-card").first().click();
   await stays(3, "confirm");
   await page.getByRole("button", { name: "Account: stub_user" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -1493,13 +1499,17 @@ test("a workspace is saved when its user says so, under an address of its own, i
   await expect(page).toHaveURL(address);
   const nav = page.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "Workspaces" }).click();
-  const listed = page.locator(".apps-list li");
+  const listed = page.locator(".workspace-cards > li");
   await expect(listed).toHaveCount(1);
   expect(dialogs, "nothing lost, nothing asked").toEqual([]);
+  await expect(listed.getByText("ChicagoCr", { exact: true }), "which map it is on").toBeVisible();
+  await expect(listed.locator("img.map-card-thumbnail")).toHaveAttribute("src", /^blob:/);
   await listed.getByRole("button", { name: "Rename" }).click();
   await page.getByRole("dialog").getByLabel("Title").fill("Batteries");
   await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
-  await listed.getByRole("link", { name: "Batteries" }).click();
+  // The home page has it too, and opens it.
+  await nav.getByRole("link", { name: "Home" }).click();
+  await page.getByRole("region", { name: "Recent workspaces" }).getByRole("link", { name: "Batteries" }).click();
   await expect(panel.getByText("HY290547")).toBeVisible();
   await expect(held).toHaveCount(0);
 
@@ -1782,12 +1792,12 @@ test("a workspace whose map does not load is still read; Retry opens it, its con
   await expect(chart).toBeAttached();
   const models = stubs.modelRequests.length;
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
-  await expect(page.locator(".apps-list li")).toHaveCount(1);
+  await expect(page.locator(".workspace-cards > li")).toHaveCount(1);
   await expect(page.getByTestId("chat-log")).toHaveCount(0);
   map.letGo();
 
   // Read from its very top, it stays there too, what the map holds put in above it.
-  await page.locator(".apps-list li").getByRole("link").first().click();
+  await page.locator(".workspace-cards > li").getByRole("link").first().click();
   await expect(chart).toBeAttached();
   const log = page.getByTestId("chat-log"), first = page.locator(".chat-user").first();
   await log.evaluate((element) => { element.scrollTop = 0; });

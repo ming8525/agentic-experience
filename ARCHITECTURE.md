@@ -38,8 +38,8 @@ apps/app ─→ builder ─→ runtime ─→ app-agent ─→ definition ─→
             builder ─→ app-agent (drafts surfaces); app-agent ─→ a2ui, chat (depend on no other package)
             dependency direction checked by tests/boundaries.test.ts
 
-apps/app    one deployment, one document: /login, / (New workspace), /workspace?webmap=… or ?id=…, /workspaces, /apps, /?app=id, /build (no page links to it), no reload between pages;
-            NavShell the navigation beside the first four, NewWorkspacePage, WorkspacePage (the app's page on a map, new or saved, with Save), SaveAsApp (its panels made an app), WorkspacesPage
+apps/app    one deployment, one document: /login, / (home), /workspace?webmap=… or ?id=…, /workspaces, /apps, /?app=id, /build (no page links to it), no reload between pages;
+            NavShell the navigation beside the first four, with New workspace (NewWorkspace, choosing its map), HomePage, WorkspaceCards, WorkspacePage (the app's page on a map, new or saved, with Save), SaveAsApp (its panels made an app), WorkspacesPage
 web         sign-in (PKCE, the credential in the tab's sessionStorage, renewed before it expires), navigation (and asking before a page that would lose something is left), web map search and MapPicker (the user's maps as cards, on a page or in a modal)
 definition  checking (parseDefinition) and storing app definitions; a saved workspace's record (workspace-record; its map workspace-map-state, conversation workspace-conversation and results workspace-results) and its store in IndexedDB (workspace-store)
 chat        the transcript and ChatView, shared by the app and the builder
@@ -493,7 +493,7 @@ is checked against; its own choices (`Held`) stay apart from the panel's, so und
 Saved, the layout is the workspace's less the panels left out (`surfacesKept`). Open app is an
 ordinary link to `/?app=id` with `rel="opener"`: the browser copies the tab's `sessionStorage` to the new one, so it is signed in, and each refreshes for itself.
 
-Choosing a map (`web/portal/MapPicker.tsx`, `web-maps.ts`): on New workspace (`MapChoice`), or a modal from the map chip in a workspace's or the Builder's
+Choosing a map (`web/portal/MapPicker.tsx`, `web-maps.ts`): a few cards on the home page (`MapCards`), or a modal from New workspace, or the map chip in a workspace's or the Builder's
 header, the user's web maps newest first as cards, with a search and an item id for any other. A card's thumbnail is fetched like the search, the token in the `X-Esri-Authorization` header and redirects refused, and
 drawn from the image returned through an object URL; an `<img>` is never given a portal address, which a private item's thumbnail would need the token in.
 One without a thumbnail, or whose fetch fails, shows a plain placeholder.

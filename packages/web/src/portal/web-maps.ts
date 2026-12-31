@@ -1,8 +1,8 @@
 /**
- * The signed-in user's web maps, for the builder's map picker.
+ * The signed-in user's web maps, to choose from, and any by id, to say which map something is on.
  *
  * Two portal REST calls: who the token belongs to, then their web maps, newest
- * first. The token travels the way the model transport sends it — in the
+ * first; by id, the second alone. The token travels the way the model transport sends it — in the
  * `X-Esri-Authorization` header — and never in a URL, where it would land in
  * history, logs and referrers. A thumbnail is fetched the same way and drawn
  * from the image it returned (`fetchThumbnail`), never from its portal address,
@@ -99,23 +99,32 @@ export async function searchMyWebMaps(search: WebMapSearch): Promise<WebMapSumma
   const username = user["username"];
   if (typeof username !== "string" || !username) throw new PortalSearchError("The portal did not say who is signed in.");
 
-  const url = new URL(`${portal.rest}/search`);
-  url.search = new URLSearchParams({
-    f: "json",
-    q: webMapQuery(username, search.keyword),
-    sortField: "modified",
-    sortOrder: "desc",
-    num: String(Math.min(search.num ?? WEB_MAP_SEARCH_LIMIT, 100)),
-  }).toString();
-  const found = await call(search, url, "the web map search");
-  const results = Array.isArray(found["results"]) ? found["results"] : [];
+  return await found(search, portal.rest, webMapQuery(username, search.keyword), search.num ?? WEB_MAP_SEARCH_LIMIT, username);
+}
+
+const MAX_ASKED = 100;
+
+/** The web maps with these ids, whoever's, that the sign-in may see: one gone or not shared with it is not among them. */
+export async function webMapsById(search: Omit<WebMapSearch, "keyword" | "num">, ids: readonly string[]): Promise<WebMapSummary[]> {
+  const portal = normalizePortal(search.portal);
+  if (!portal) throw new PortalSearchError(`"${search.portal}" is not a portal address.`);
+  const asked = [...new Set(ids)].filter((id) => /^[0-9a-f]{32}$/i.test(id)).slice(0, MAX_ASKED);
+  if (asked.length === 0) return [];
+  return await found(search, portal.rest, asked.map((id) => `id:${id}`).join(" OR "), asked.length, "");
+}
+
+async function found(search: WebMapSearch, rest: string, q: string, num: number, owner: string): Promise<WebMapSummary[]> {
+  const url = new URL(`${rest}/search`);
+  url.search = new URLSearchParams({ f: "json", q, sortField: "modified", sortOrder: "desc", num: String(Math.min(num, MAX_ASKED)) }).toString();
+  const answer = await call(search, url, "the web map search");
+  const results = Array.isArray(answer["results"]) ? answer["results"] : [];
   return results.flatMap((entry): WebMapSummary[] => {
     const item = record(entry);
     if (!item || typeof item["id"] !== "string" || !/^[0-9a-f]{32}$/i.test(item["id"])) return [];
     return [{
       id: item["id"],
       title: typeof item["title"] === "string" ? item["title"] : item["id"],
-      owner: typeof item["owner"] === "string" ? item["owner"] : username,
+      owner: typeof item["owner"] === "string" ? item["owner"] : owner,
       modified: typeof item["modified"] === "number" ? item["modified"] : 0,
       access: typeof item["access"] === "string" ? item["access"] : "unknown",
       ...(typeof item["thumbnail"] === "string" && THUMBNAIL.test(item["thumbnail"]) ? { thumbnail: item["thumbnail"] } : {}),
