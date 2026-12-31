@@ -38,8 +38,11 @@ export function inputPath(name: string, part: InputPart): string {
   return `${INPUTS}/${name}/${part}`;
 }
 
+/** What of a result a surface is given, which one kept with a saved workspace holds too. */
+export type ResultData = Pick<MapResult, "id" | "description" | "total" | "rows" | "waitingOn" | "layerFilter">;
+
 /** The data model a surface is given: every result it binds, each at its path. */
-export function resultsDataModel(results: readonly MapResult[]): Record<string, unknown> {
+export function resultsDataModel(results: readonly ResultData[]): Record<string, unknown> {
   return { results: Object.fromEntries(results.map((result) => [result.id, resultDataModel(result)])) };
 }
 
@@ -61,7 +64,7 @@ export function noRowsLine(result: Pick<MapResult, "rows" | "waitingOn">): strin
  * none, so no words of the Host's land in an answer's language. Beside them,
  * what the Host draws in their place when there are none (`NO_ROWS`).
  */
-export function resultDataModel(result: MapResult): Record<string, unknown> {
+export function resultDataModel(result: ResultData): Record<string, unknown> {
   return {
     description: result.description,
     total: result.total,

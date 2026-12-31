@@ -427,6 +427,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 /* Save, and what it says beside it, cut to the room the masthead has. */
 .workspace-save, .workspace-save-as { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; }
 .workspace-save > .primary-button, .workspace-save-as > .secondary-button { flex: none; min-height: 32px; padding: 0 14px; }
+.workspace-save-as > .secondary-button:disabled { border-color: var(--line); color: var(--muted); }
 .workspace-save > [role] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-save > .subtle, .workspace-save-as > .subtle { color: var(--muted); }
 .workspace-save-as > [role] { white-space: nowrap; }
@@ -564,6 +565,7 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .map-held-clear svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .map-app-status { position: absolute; top: 16px; left: 16px; margin: 0; padding: 8px 12px; background: var(--paper); border-radius: 6px; font-size: 12px; }
 .map-app-chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--chat-bg); }
+.map-app-conversation { display: contents; }
 .map-app-empty { max-width: 640px; margin: 80px auto; }
 .chat-log { flex: 1; overflow-y: auto; margin: 0; padding: 16px; list-style: none; display: flex; flex-direction: column; gap: 12px; }
 .chat-user { align-self: flex-end; max-width: 85%; padding: 8px 14px; border-radius: 16px 16px 4px 16px; background: var(--accent); color: var(--paper); font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
@@ -611,6 +613,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-steps { color: var(--muted); font-size: 11px; }
 .chat-steps summary { cursor: pointer; width: fit-content; list-style-position: inside; }
 .chat-steps summary:hover { color: var(--ink); }
+.chat-log[data-opening] .a2ui-light button[inert], .chat-placed:disabled { opacity: 0.55; }
+.chat-log[data-opening] .a2ui-table[data-clickable] tbody tr { cursor: default; }
 .chat-elapsed { margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.7; }
 .chat-steps ol { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .chat-error { white-space: pre-wrap; padding: 8px 10px; border-left: 3px solid var(--danger); color: var(--danger); background: #fff5f5; font-size: 12px; overflow-wrap: anywhere; }
@@ -958,7 +962,8 @@ footer { margin: 35px 0; font-size: 11px; color: var(--muted); line-height: 1.8;
 .chat-reference-button:hover:not(:disabled), .chat-reference-button:focus-visible { background: color-mix(in srgb, var(--accent) 10%, #fff); color: var(--accent); }
 .chat-reference-button:disabled { opacity: .45; cursor: default; }
 .chat-placed { align-self: flex-start; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--muted); text-align: left; cursor: pointer; }
-.chat-placed:hover, .chat-placed:focus-visible { color: var(--accent); text-decoration: underline; }
+.chat-placed:disabled { cursor: default; }
+.chat-placed:hover:not(:disabled), .chat-placed:focus-visible { color: var(--accent); text-decoration: underline; }
 .chat-placed strong { color: var(--ink); font-weight: 600; }
 .chat-reference {
   align-self: flex-start; min-width: 0; max-width: 100%; padding: 7px 10px;

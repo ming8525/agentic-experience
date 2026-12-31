@@ -25,6 +25,31 @@ export const actionCard = createComponentImplementation(actionCardApi, ({ props,
   return frame ? <CardFrame.Provider value={undefined}>{frame(body, action)}</CardFrame.Provider> : <>{body}{action}</>;
 }) as ReactCatalogComponent;
 
+/** What is only read with, not acted with: a table's order, and an answer's fold in a card's frame. */
+const ACTS = ".a2ui-light button:not(.a2ui-table-sort, .chat-fold)";
+
+/**
+ * Takes the buttons of the surfaces drawn `within` out of use, those there and those drawn later, until the returned function
+ * is called: nothing of a surface is drawn again, and its words, links and folds stay in use.
+ */
+export function holdButtons(within: Element): () => void {
+  const held = new Set<Element>();
+  const hold = () => {
+    for (const button of within.querySelectorAll(ACTS)) {
+      if (held.has(button)) continue;
+      button.setAttribute("inert", "");
+      held.add(button);
+    }
+  };
+  hold();
+  const observer = new MutationObserver(hold);
+  observer.observe(within, { childList: true, subtree: true });
+  return () => {
+    observer.disconnect();
+    for (const button of held) button.removeAttribute("inert");
+  };
+}
+
 /** Ordinary answers fill the frame. An ActionCard root gives the same frame its two children separately. */
 export function renderSurface(answer: AnswerSurface<ReactCatalogComponent>, frame: Frame) {
   const surface = answer.surface;

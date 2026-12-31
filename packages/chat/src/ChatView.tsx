@@ -13,6 +13,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 
 import { AnswerToolbar } from "./AnswerToolbar.js";
+import { holdReadingPlace, type ReadingPlace } from "./reading-place.js";
 import { momentText, type ChatActivity, type ChatEntry, type ChatSource, type Conditions } from "./transcript.js";
 
 type Answer<S> = Extract<ChatEntry<S>, { kind: "assistant" }>;
@@ -32,6 +33,8 @@ export interface ChatViewProps<S> {
   readonly emptyText: string;
   /** The composer's accessible name; its placeholder is this with an ellipsis. */
   readonly composerLabel: string;
+  /** What the composer says instead while an earlier conversation opens (`ChatState.opening`) and nothing can be asked. */
+  readonly openingText?: string;
   readonly renderSurface?: (view: S, frame: (body: ReactNode, action?: ReactNode) => ReactNode) => ReactNode;
   /**
    * What the chat says, under an answer's words, of a surface set out somewhere
@@ -92,6 +95,16 @@ function Pending({ activity }: { readonly activity?: ChatActivity }) {
       {doing}…{seconds > 0 && <span className="chat-elapsed">{seconds}s</span>}
     </li>
   );
+}
+
+const keys = new WeakMap<ChatEntry, number>();
+let keysGiven = 0;
+
+/** An entry's own key: one put in before others leaves theirs, so what their user unfolded stays so and nothing is drawn again. */
+function keyOf(entry: ChatEntry): number {
+  const key = keys.get(entry) ?? ++keysGiven;
+  keys.set(entry, key);
+  return key;
 }
 
 /** The entries, with each run of steps as one group. */
@@ -203,8 +216,8 @@ type EntriesProps<S> = Pick<ChatViewProps<S>, "renderSurface"> & { readonly entr
 function Entries<S>({ entries, live, renderSurface, answerAction }: EntriesProps<S> & { readonly answerAction?: ReactNode }) {
   const groups = grouped(entries);
   return groups.map((item, index) => ("kind" in item
-    ? <Entry key={index} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} answerAction={answerAction} />
-    : <Steps key={index} steps={item} live={live && index === groups.length - 1} />));
+    ? <Entry key={keyOf(item)} entry={item as Exclude<ChatEntry<S>, Step>} renderSurface={renderSurface} answerAction={answerAction} />
+    : <Steps key={keyOf(item[0]!)} steps={item} live={live && index === groups.length - 1} />));
 }
 
 /** Only a completed exchange gets actions. Openings and notes after an answer stand alone. */
@@ -222,9 +235,9 @@ function TurnEntries<S>({ entries, live, renderSurface, turnActions }: EntriesPr
       }
     }
     const actions = answer && turnActions(answer);
-    const items = <Entries key={start} entries={entries.slice(start, end)} live={live && end === entries.length} renderSurface={renderSurface} answerAction={actions?.answer} />;
+    const items = <Entries key={keyOf(first)} entries={entries.slice(start, end)} live={live && end === entries.length} renderSurface={renderSurface} answerAction={actions?.answer} />;
     blocks.push(first.kind !== "user" ? items : (
-      <li key={start}>
+      <li key={keyOf(first)}>
         <div className="chat-exchange" role="group" aria-label={`Q&A: ${first.text}`}>
           <ol className="chat-exchange-entries">{items}</ol>
           {actions?.exchange && <div className="chat-exchange-actions">{actions.exchange}</div>}
@@ -252,14 +265,28 @@ function Earlier<S>({ entries, changed, renderSurface }: { readonly entries: rea
   );
 }
 
-export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSurface, renderElsewhere, renderConditions, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the map changed" }: ChatViewProps<S>) {
+export function ChatView<S>({ source, ready, emptyText, composerLabel, openingText, renderSurface, renderElsewhere, renderConditions, composerTools, composerContext, inputRef, onSend, canSend = true, turnActions, earlier = [], changed = "the map changed" }: ChatViewProps<S>) {
   const state = useSyncExternalStore(source.subscribe, source.getState);
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLLIElement>(null);
   const divider = useRef<HTMLLIElement>(null);
+  const log = useRef<HTMLOListElement>(null);
+  const opening = state.opening === true;
+  /** Held from a conversation's opening until something is said after it. */
+  const place = useRef<ReadingPlace>(undefined);
+  const wasOpening = useRef(false);
+  useLayoutEffect(() => {
+    if (opening) place.current ??= holdReadingPlace(log.current!);
+    place.current?.watch();
+  }, [opening, state.entries]);
+  useEffect(() => () => place.current?.end(), []);
   useEffect(() => {
+    // Opening, and opened, it stays where it is read.
+    if (opening || wasOpening.current) { wasOpening.current = opening; return; }
+    place.current?.end();
+    place.current = undefined;
     void end.current?.scrollIntoView({ block: "end" });
-  }, [state.entries.length, state.busy]);
+  }, [state.entries.length, state.busy, opening]);
   // A new conversation is read from its top. The one before is drawn again above it, its answers
   // growing as they draw, so the divider is kept at the top while they settle.
   useEffect(() => {
@@ -284,7 +311,7 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
     <>
       <EarlierEntries.Provider value={before}>
       <ConditionsRenderer.Provider value={renderConditions as ChatViewProps<unknown>["renderConditions"]}>
-      <ol className="chat-log" data-testid="chat-log">
+      <ol ref={log} className="chat-log" data-testid="chat-log" data-opening={opening || undefined}>
         {earlier.map((entries, index) => [
           <Earlier key={`earlier-${index}`} entries={entries} changed={changed} renderSurface={renderSurface} />,
           <li key={`divider-${index}`} ref={index === earlier.length - 1 ? divider : undefined} className="chat-divider" role="separator">{changed[0]!.toUpperCase() + changed.slice(1)}. A new conversation starts here.</li>,
@@ -292,10 +319,10 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
         {state.entries.length === 0 && <li className="chat-note">{emptyText}</li>}
         <ElsewhereRenderer.Provider value={renderElsewhere as ((surface: Surface<unknown>) => ReactNode) | undefined}>
           {turnActions
-            ? <TurnEntries entries={state.entries} live={state.busy} renderSurface={renderSurface} turnActions={turnActions} />
-            : <Entries entries={state.entries} live={state.busy} renderSurface={renderSurface} />}
+            ? <TurnEntries entries={state.entries} live={state.busy && !opening} renderSurface={renderSurface} turnActions={turnActions} />
+            : <Entries entries={state.entries} live={state.busy && !opening} renderSurface={renderSurface} />}
         </ElsewhereRenderer.Provider>
-        {state.busy && <Pending activity={state.activity} />}
+        {state.busy && !opening && <Pending activity={state.activity} />}
         <li ref={end} aria-hidden="true" />
       </ol>
       </ConditionsRenderer.Provider>
@@ -319,7 +346,7 @@ export function ChatView<S>({ source, ready, emptyText, composerLabel, renderSur
                 ref={inputRef}
                 type="text"
                 aria-label={composerLabel}
-                placeholder={`${composerLabel}…`}
+                placeholder={opening && openingText ? openingText : `${composerLabel}…`}
                 value={draft}
                 disabled={state.busy}
                 onChange={(event) => setDraft(event.target.value)}

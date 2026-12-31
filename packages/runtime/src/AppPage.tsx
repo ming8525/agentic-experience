@@ -13,19 +13,21 @@
  * (see `apps/app/src/main.tsx`).
  */
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { ReactCatalogComponent } from "@agentic-workspace/a2ui/react.js";
 import { createSendUi } from "@agentic-workspace/a2ui/express.js";
 import { createAnswerSurface, type AnswerSurface } from "@agentic-workspace/a2ui/surface.js";
-import { renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
+import type { PictureSource } from "@agentic-workspace/a2ui/picture.js";
+import { holdButtons, renderSurface } from "@agentic-workspace/a2ui/SurfaceView.js";
 import { ChatView } from "@agentic-workspace/chat/ChatView.js";
 import { MessageReference, ReferenceButton } from "@agentic-workspace/chat/MessageReference.js";
 import type { AnswerExample, AnswerQuote } from "@agentic-workspace/chat/transcript.js";
 import { portalMismatch, type LayoutNode, type MapAppDefinition, type SavedSurface } from "@agentic-workspace/definition/app-definition.js";
 import { foldedKeys } from "@agentic-workspace/definition/layout.js";
 import { openWebMap, type OpenedMap } from "@agentic-workspace/map/arcgis/arcgis-port.js";
-import type { WebMapBinding } from "@agentic-workspace/map/port.js";
+import type { MapPort, WebMapBinding } from "@agentic-workspace/map/port.js";
+import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
 import { createSchemaIndex } from "@agentic-workspace/map/schema-index.js";
 import { createMapSession, type MapSession } from "@agentic-workspace/map/session.js";
 import { ConnectionBadge, ModelPicker, type ModelConnection } from "@agentic-workspace/web/model/ModelConnection.js";
@@ -35,6 +37,7 @@ import type { SurfaceStart } from "@agentic-workspace/app-agent/surface-kernel.j
 import { createChatRunner, type ChatRunner } from "./agent/chat-runner.js";
 import { untilIdle, useStage, type Stage, type StageRun } from "./app-stage.js";
 import { createDesignView, type DesignView, type OnDemandChecks, type OnDemandSurface } from "./agent/design-view.js";
+import { takeBack, type TakenBack } from "./agent/saved-conversation.js";
 import type { SavedWorkspace, SavedWorkspaceOpening } from "./agent/saved-workspace.js";
 import type { SurfaceFailure } from "./agent/saved-surfaces.js";
 import { mapPictures, pageCatalog } from "./ui/page-catalog.js";
@@ -90,6 +93,48 @@ function useWebMap(binding: WebMapBinding, connection: ModelConnection) {
 /** One answer's renderer: its own surface, its own data model. */
 type SurfaceRuntime = AnswerSurface<ReactCatalogComponent>;
 
+/** What a conversation draws its answers with. What is pressed in one goes to its runner, once there is one; until then, nowhere. */
+function chatDrawing({ catalogs }: MapAppDefinition, pictures: PictureSource) {
+  const { catalog, drawn } = pageCatalog(catalogs, pictures);
+  let runner: ChatRunner<SurfaceRuntime> | undefined;
+  return {
+    catalog, drawn, catalogId: catalog.catalog.id,
+    answeredBy(next: ChatRunner<SurfaceRuntime>) { runner = next; },
+    createSurface: () => createAnswerSurface(drawn, {
+      // The same path the headless tests drive.
+      onAction: (action) => void runner?.click(action.name, action.context, action.surfaceId),
+      onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
+    }),
+    questionCard: (surfaceId: string, questions: readonly ReadingQuestion[]) => readingCard(createSendUi(catalog.catalog), surfaceId, questions),
+  };
+}
+
+/** A saved workspace's conversation, read before its map is open: the run on the map goes on in it, with the same surfaces. */
+interface EarlierChat {
+  readonly taken: TakenBack<SurfaceRuntime>;
+  readonly source: ShownChat;
+  /** What the run on `port` goes on with, given to the first alone; its features' pictures are fetched from now on. */
+  goOn(port: MapPort): { readonly drawing: ReturnType<typeof chatDrawing>; readonly taken: TakenBack<SurfaceRuntime> } | undefined;
+}
+
+function earlierChat(definition: MapAppDefinition, opening: SavedWorkspaceOpening): EarlierChat {
+  let opened: (pictures: PictureSource) => void;
+  const pictures = new Promise<PictureSource>((resolve) => { opened = resolve; });
+  const drawing = chatDrawing(definition, async (layerId, objectId) => (await pictures)(layerId, objectId));
+  const taken = takeBack(opening, drawing);
+  let given = false;
+  return {
+    taken,
+    source: { getState: taken.transcript.getState, subscribe: taken.transcript.subscribe, placedAs: (surfaceId) => taken.drawnBy(surfaceId)?.placed },
+    goOn(port) {
+      if (given) return undefined;
+      given = true;
+      opened(mapPictures(port));
+      return { drawing, taken };
+    },
+  };
+}
+
 /** What a stage of the page runs on the map (`app-stage.ts`): the app's conversation, or the builder's Design view. */
 type PageRun = StageRun & ({ readonly kind: "chat"; readonly runner: ChatRunner<SurfaceRuntime>; readonly session: MapSession } | { readonly kind: "design"; readonly view: DesignView });
 
@@ -109,8 +154,10 @@ function checksFor(opened: OpenedMap, catalogs: readonly string[] | undefined): 
 }
 
 /** The app's conversation on its map, or the Design view of its surfaces: made as the stage starts, from the app as it is then. */
-function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, keeps?: { readonly opening?: SavedWorkspaceOpening }): PageRun {
-  const { catalog, drawn } = pageCatalog(definition.catalogs, mapPictures(opened.port));
+function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, definition: MapAppDefinition, connection: () => ModelConnection, design: boolean, captureExamples: boolean, keeps?: { readonly opening?: SavedWorkspaceOpening }, earlier?: EarlierChat | null): PageRun {
+  const goesOn = earlier?.goOn(opened.port);
+  const drawing = goesOn?.drawing ?? chatDrawing(definition, mapPictures(opened.port));
+  const { catalog, drawn, createSurface, questionCard, catalogId } = drawing;
   const schema = createSchemaIndex(opened.port.layers);
   const session = createMapSession(opened.port, { describeFirst: schema.describeFirst });
   const sendUi = answerSendUi(catalog, session);
@@ -122,26 +169,19 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
     });
     return { kind: "design", view, idle: () => session.idle(), dispose() { ended(); view.dispose(); session.dispose(); } };
   }
-  let runner: ChatRunner<SurfaceRuntime> | undefined = undefined;
   const { intent, guidance } = definition;
-  runner = createChatRunner({
+  const chat = createChatRunner({
     session,
-    schema, captureExamples,
-    createSurface: () => createAnswerSurface(drawn, {
-      // The same path the headless tests drive.
-      onAction: (action) => void runner?.click(action.name, action.context, action.surfaceId),
-      onError: (message) => runner?.report({ kind: "error", text: `Render error: ${message}` }),
-    }),
+    schema, captureExamples, createSurface, questionCard,
     readConnection: () => connection().read(),
     // The model's code loads with the first question, not with the map.
     createAgent: async (settings, hooks) => (await import("@agentic-workspace/app-agent/app-agent.js")).createAppAgent({ catalog, session, intent, ...(guidance ? { guidance } : {}), connection: settings, ...hooks }),
     opening: openingSurface(createSendUi(catalog.catalog), { layers: opened.port.layers, starters: definition.starters ?? [] }),
-    questionCard: (surfaceId, questions) => readingCard(createSendUi(catalog.catalog), surfaceId, questions),
     workspace,
     saved: { surfaces: definition.surfaces ?? [], ...(definition.layout ? { layout: definition.layout } : {}), sendUi },
     ...(keeps ? {
       keeps: {
-        ...(keeps.opening ? { opening: keeps.opening } : {}), catalogId: catalog.catalog.id,
+        ...(keeps.opening ? { opening: keeps.opening } : {}), ...(goesOn ? { taken: goesOn.taken } : {}), catalogId,
         drafting: {
           sendUiOn: (own) => answerSendUi(catalog, own),
           createSurface: (onAction) => createAnswerSurface(drawn, { onAction }),
@@ -161,21 +201,26 @@ function startRun(opened: OpenedMap, workspace: Workspace<SurfaceRuntime>, defin
       },
     } : {}),
   });
-  const chat = runner;
+  drawing.answeredBy(chat);
   return {
     kind: "chat", runner: chat, session, dispose() { ended(); chat.dispose(); session.dispose(); },
     idle: async () => { await untilIdle(() => chat.getState().busy, chat.subscribe); await session.idle(); },
   };
 }
 
-function ChatPanel({ stage, connection, review, onAsked, onShow }: Pick<MapAppProps, "connection" | "review" | "onAsked"> & {
+function ChatPanel({ stage, earlier, connection, review, onAsked, onShow }: Pick<MapAppProps, "connection" | "review" | "onAsked"> & {
   readonly stage: Stage<SurfaceRuntime, PageRun>;
+  /** A saved conversation, shown until the stage runs it. */
+  readonly earlier: EarlierChat | null;
   /** Shows the panel on a key, from the chat that says an answer was placed there. */
   readonly onShow: () => void;
 }) {
-  if (stage.state === "failed") return <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
-  if (stage.run?.kind !== "chat") return <p className="chat-note" role="status">Starting the conversation…</p>;
-  return <AppConversation runner={stage.run.runner} connection={connection} review={review} onAsked={onAsked} onShow={onShow} />;
+  const failed = stage.state === "failed" && <p className="dialogue-error" role="alert">This map cannot be talked to: {stage.error}</p>;
+  const runner = stage.run?.kind === "chat" ? stage.run.runner : undefined;
+  const shown = runner ?? earlier?.source;
+  if (!shown) return failed || <p className="chat-note" role="status">Starting the conversation…</p>;
+  // The same conversation on the page before its run and after: it is not drawn again.
+  return <>{failed}<AppConversation shown={shown} runner={runner} connection={connection} review={review} onAsked={onAsked} onShow={onShow} /></>;
 }
 
 /** The Design view of a stage, and its state as it changes. */
@@ -204,44 +249,56 @@ export interface DesignStatus {
 
 const NONE: readonly never[] = [];
 
-function AppConversation({ runner, connection, review, onAsked, onShow }: Pick<MapAppProps, "connection" | "review" | "onAsked"> & {
-  runner: ChatRunner<SurfaceRuntime>;
+/** What a conversation is shown from, whether or not anything answers it yet. */
+type ShownChat = Pick<ChatRunner<SurfaceRuntime>, "getState" | "subscribe" | "placedAs">;
+
+const OPENING_TEXT = "You can ask once the map is ready.";
+
+function AppConversation({ shown, runner, connection, review, onAsked, onShow }: Pick<MapAppProps, "connection" | "review" | "onAsked"> & {
+  shown: ShownChat;
+  /** What answers it; none while its map is not open. */
+  runner: ChatRunner<SurfaceRuntime> | undefined;
   onShow: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<{ runner: typeof runner; quote: AnswerQuote }>();
-  const selected = attachment?.runner === runner ? attachment.quote : undefined;
-  const asked = useSyncExternalStore(runner.subscribe, () => runner.getState().entries.some((entry) => entry.kind === "user"));
+  const selected = attachment && attachment.runner === runner ? attachment.quote : undefined;
+  const { busy, opening } = useSyncExternalStore(shown.subscribe, shown.getState);
+  const asked = useSyncExternalStore(shown.subscribe, () => shown.getState().entries.some((entry) => entry.kind === "user"));
   const reportAsked = useRef(onAsked);
   reportAsked.current = onAsked;
   useEffect(() => { if (asked) reportAsked.current?.(); }, [asked]);
+  const drawn = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => (opening ? holdButtons(drawn.current!) : undefined), [opening]);
+  const source = useMemo(() => ({ getState: shown.getState, subscribe: shown.subscribe, ask: async (text: string) => { await runner?.ask(text); } }), [shown, runner]);
   const select = (quote?: AnswerQuote) => { setAttachment(quote && { runner, quote }); input.current?.focus(); };
-  return (<>
+  return (<div ref={drawn} className="map-app-conversation">
     <ChatView
-      source={runner}
+      source={source}
       ready={connection.ready}
       emptyText="Ask about this map's data."
       composerLabel="Ask about this map"
+      openingText={OPENING_TEXT}
       renderSurface={renderSurface}
       renderConditions={renderConditions}
       renderElsewhere={(surface) => {
         // Placed in the workspace, the answer is there alone: the chat keeps its words and says so, replaced or closed,
         // and shows the panel on its key, folded in a dock or a launcher as it may be, or opens it again once closed.
-        const placed = runner.placedAs(surface.id);
-        return placed ? <button type="button" className="chat-placed" title={`Show ${placed.title}`} onClick={() => { void runner.show(placed.key); onShow(); }}>
+        const placed = shown.placedAs(surface.id);
+        return placed ? <button type="button" className="chat-placed" disabled={!!opening} title={`Show ${placed.title}`} onClick={() => { void runner?.show(placed.key); onShow(); }}>
           Placed in the workspace: <strong>{placed.title}</strong>
         </button> : null;
       }}
       composerTools={<ModelPicker connection={connection} />}
       inputRef={input}
       composerContext={selected && <MessageReference label="Replying to" message={selected} onRemove={() => select()} />}
-      onSend={text => { void runner.ask(text, selected); setAttachment(undefined); }}
+      onSend={text => { void runner?.ask(text, selected); setAttachment(undefined); }}
       turnActions={({ quote, example }) => ({
-        answer: quote && <ReferenceButton to="reply" disabled={runner.getState().busy} onClick={() => select(quote)} />,
-        exchange: review && example && <ReferenceButton to="builder" disabled={review.disabled || runner.getState().busy} onClick={() => review.select(example, runner.startOf(example))} />,
+        answer: quote && <ReferenceButton to="reply" disabled={busy} onClick={() => select(quote)} />,
+        exchange: review && runner && example && <ReferenceButton to="builder" disabled={review.disabled || busy} onClick={() => review.select(example, runner.startOf(example))} />,
       })}
     />
-  </>);
+  </div>);
 }
 
 export interface MapAppProps {
@@ -393,13 +450,16 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
   const opened = state.phase === "ready" ? state.opened : null;
   const latest = useRef({ definition, connection, keeping });
   latest.current = { definition, connection, keeping };
+  // As the page opens: saved since, the workspace is the one already here. One with nothing said waits for its map.
+  const [earlier] = useState(() => (definition && !design && keeping?.opening?.conversation.entries.length ? earlierChat(definition, keeping.opening) : null));
   // A Design view's surfaces are compiled by the app's catalogs: others are another Design view.
   const name = !definition ? "map" : design ? `design:${(definition.catalogs ?? []).join(",")}` : `run:${run}`;
   const stage = useStage<SurfaceRuntime, PageRun>(opened, name, !!definition && !design, (workspace) => {
     const { definition: app, keeping: keeps } = latest.current;
-    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review, keeps) : null;
+    return opened && app ? startRun(opened, workspace, app, () => latest.current.connection, !!design, !!review, keeps, earlier) : null;
   });
   const { workspace } = stage;
+  useEffect(() => () => earlier?.taken.dispose(), [earlier]);
   const saved = stage.run?.kind === "chat" ? stage.run.runner.savedWorkspace ?? null : null;
   useEffect(() => {
     latest.current.keeping?.onStarted(saved);
@@ -492,8 +552,8 @@ export function MapApp({ source, connection, onOpened, onAsked, onLoadState, rev
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
           </button>
         </div>}
-        {talks && (opened
-          ? <ChatPanel review={review} stage={stage} connection={connection} onAsked={onAsked} onShow={showPanel} />
+        {talks && (opened || earlier
+          ? <ChatPanel earlier={earlier} review={review} stage={stage} connection={connection} onAsked={onAsked} onShow={showPanel} />
           : <p className="chat-note">The conversation starts once the map has loaded.</p>)}
       </aside>
     </div>

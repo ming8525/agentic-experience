@@ -1593,6 +1593,200 @@ test("a conversation saved is there again after a reload: its answers as they we
   await expect(page.locator(".chat-user")).toHaveCount(3);
 });
 
+/** A saved workspace of a long answer with a chart, a row of buttons and a picture, a panel, and words, on a page whose map waits or fails as told. */
+async function savedWithChart(page: Page) {
+  let count = 41234;
+  const stubs = await openMap(page, {
+    attachments: { 2: [{ id: 10, name: "a.png", contentType: "image/png" }] },
+    statistics: () => [{ Primary_Ty: "ROBBERY", count }, { Primary_Ty: "BATTERY", count: 20000 }],
+    model: [
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases", outFields: ["Case_Numbe"], zoom: false, select: "none" } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Cases per type", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
+      { call: "send_ui", args: {
+        ui: 'chart = VegaChart(spec={mark: "bar", data: {values: $/results/r2/rows}, encoding: {y: {field: "Primary_Ty", type: "nominal"}, x: {field: "count", type: "quantitative"}}})'
+          + `\nitem = Row([Picture(attachment=true, size="small", description=$Case_Numbe), Text($Case_Numbe), IconButton("locate", formatString("Locate \${Case_Numbe}"), Event("zoomTo", {layer: "${LAYER_ID}", objectId: $objectId}))])`
+          + '\nmore = Button(Text("Tell me more"), action=Event("ask", {text: "Tell me more"}))\nsite = Link("The city\'s site", "https://example.com/")'
+          + "\nfirst = List(_template($/results/r1/rows, item))\nagain = List(_template($/results/r1/rows, item))\nroot = Column([chart, more, site, first, again])",
+        say: "The cases, by type and one by one.",
+      } },
+      { call: "queryFeatures", args: { layer: LAYER_ID, description: "Types now", groupByFieldsForStatistics: ["Primary_Ty"], outStatistics: [{ statisticType: "count", outStatisticFieldName: "count" }] } },
+      { call: "send_ui", args: { ui: 'row = Text(formatString("${Primary_Ty}: ${count}"))\nroot = List(_template($/results/r3/rows, row))', say: "Per type.", place: { key: "types", title: "Types", at: { side: "left", of: "map", share: 30 } } } },
+      ...["One.", "Two.", "Three.", "Four.", "Five."].map((say) => ({ say: `${say} ${"There is more to say of them. ".repeat(12)}` })),
+      { say: "They go on." },
+    ],
+  }, "chart");
+  for (const text of ["Show the cases", "Per type", "First?", "Second?", "Third?", "Fourth?", "Fifth?"]) {
+    await ask(page, text);
+    await expect(page.locator(".chat-user", { hasText: text })).toBeVisible();
+    await expect(page.getByTestId("chat-pending")).toBeHidden();
+  }
+  await page.locator(".workspace-save > button").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".workspace-save > [role]")).toHaveText("Saved.");
+  count = 51234;
+
+  /** What the map's request does next: goes on, or waits until it is let go, or fails. */
+  let next: "goes" | "waits" | "fails" = "goes";
+  let release = () => {};
+  await page.route(`${PORTAL}/sharing/rest/content/items/${ITEM_ID}/data*`, async (route) => {
+    if (next === "fails") return route.fulfill({ status: 500, headers: { "access-control-allow-origin": "http://127.0.0.1:5186", "access-control-allow-credentials": "true" }, body: "" });
+    if (next === "waits") await new Promise<void>((resolve) => { release = resolve; });
+    return route.fallback().catch(() => undefined);
+  });
+  return { stubs, map: { does: (what: typeof next) => { next = what; }, letGo: () => release() } };
+}
+
+test("a workspace opened again shows its conversation before its map, to read alone: nothing pressed or asked is done, then or later, and it stays as it is read, its chart, what was unfolded and where it was scrolled, once the map is there and all of it is in use", async ({ page }) => {
+  const { stubs, map } = await savedWithChart(page);
+  const log = page.getByTestId("chat-log");
+  const answer = page.locator('[data-surface="turn-1"]');
+  const divider = page.getByRole("separator").filter({ hasText: "Saved" });
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  const placed = page.getByRole("button", { name: "Placed in the workspace: Types" });
+  const save = page.locator(".workspace-save > button");
+  const said = page.locator(".workspace-save > [role]");
+  const quotes = page.getByRole("button", { name: "Quote this answer" });
+  const locate = answer.locator('.a2ui-icon-button[aria-label="Locate HY288269"]').first();
+  const more = answer.locator("a2ui-basic-button button");
+  const fromEnd = () => log.evaluate((element) => Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop));
+
+  map.does("waits");
+  await page.reload();
+  await expect(answer.locator("svg.marks")).toBeAttached();
+  await expect(page.locator(".map-app-status")).toHaveText("Loading the map…");
+  await expect(divider).toBeInViewport();
+  await expect.poll(fromEnd, "read from its end").toBeLessThan(2);
+  await expect(page.locator(".chat-user")).toHaveCount(7);
+  await expect(composer).toBeDisabled();
+  await expect(composer).toHaveAttribute("placeholder", "You can ask once the map is ready.");
+  await expect(page.getByTestId("chat-pending")).toHaveCount(0);
+  await expect(placed).toBeDisabled();
+  for (const quote of await quotes.all()) await expect(quote).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save as app" })).toBeDisabled();
+  await expect(said).toHaveText("");
+  await expect(locate).toHaveAttribute("inert");
+  await expect(more).toHaveAttribute("inert");
+  await expect(answer.locator(".a2ui-picture img")).toHaveCount(0);
+  await expect(answer.getByRole("link", { name: "The city's site" })).toHaveAttribute("href", "https://example.com/");
+
+  // Unfolded and read in its middle; what is pressed all the same is not done.
+  await answer.getByRole("button", { name: "Show all" }).click();
+  await more.evaluate((button: HTMLElement) => button.click());
+  await locate.evaluate((button: HTMLElement) => button.click());
+  const [asked, models] = [stubs.queries.length, stubs.modelRequests.length];
+  const reading = page.locator(".chat-user", { hasText: "First?" });
+  await log.evaluate((element) => { element.scrollTop = 300; });
+  await page.evaluate(() => {
+    const chart = document.querySelector('[data-surface="turn-1"] svg.marks')!;
+    const seen = window as unknown as { chart: Element; mutated: number; tops: number[] };
+    Object.assign(seen, { chart, mutated: 0, tops: [] });
+    new MutationObserver((changes) => { seen.mutated += changes.length; }).observe(chart, { childList: true, subtree: true });
+    // Where it is read, in every frame until it is all there.
+    const entry = document.querySelector('[data-surface="turn-1"]')!;
+    // Read as the frame is painted: after the page's own observers, as one made later is told later.
+    const frame = () => {
+      const painted = new ResizeObserver(() => { painted.disconnect(); seen.tops.push(entry.getBoundingClientRect().top); });
+      painted.observe(entry);
+      requestAnimationFrame(frame);
+    };
+    frame();
+  });
+  const top = (await reading.boundingBox())!.y;
+  expect(await fromEnd()).toBeGreaterThan(100);
+
+  map.letGo();
+  await expect(save).toBeEnabled();
+  await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY: 51,234");
+  await expect(log.locator(":scope > li").first(), "what the map holds, above it").toContainText("This map has");
+  await expect(answer.locator(".a2ui-picture img")).toHaveCount(2);
+  expect(Math.abs((await reading.boundingBox())!.y - top)).toBeLessThan(2);
+  const seen = await page.evaluate(() => {
+    const { chart, mutated, tops } = window as unknown as { chart: Element; mutated: number; tops: number[] };
+    return { same: chart === document.querySelector('[data-surface="turn-1"] svg.marks'), mutated, frames: tops.length, moved: Math.max(...tops) - Math.min(...tops) };
+  });
+  expect(seen.frames).toBeGreaterThan(5);
+  expect(seen.moved, "in no frame").toBeLessThan(2);
+  expect({ same: seen.same, mutated: seen.mutated }).toEqual({ same: true, mutated: 0 });
+  await expect(answer.getByRole("button", { name: "Show less" })).toBeVisible();
+  await expect(divider).toHaveCount(1);
+  await expect(page.locator(".chat-user")).toHaveCount(7);
+  await expect(said).toHaveText("");
+  await expect(answer.locator("[inert]")).toHaveCount(0);
+  expect(stubs.modelRequests).toHaveLength(models);
+  const again = stubs.queries.slice(asked);
+  expect(again.filter((params) => params.has("outStatistics")), "the open panel alone").toHaveLength(1);
+  expect(again.filter((params) => params.has("objectIds")), "what was pressed before is not done now").toEqual([]);
+
+  await expect(placed).toBeEnabled();
+  await expect(quotes.first()).toBeEnabled();
+  await locate.click();
+  await expect.poll(() => stubs.queries.slice(asked).some((params) => params.get("objectIds") === "2")).toBe(true);
+  await more.click();
+  await expect(page.getByText("They go on.")).toBeInViewport();
+  await expect(page.locator(".chat-user").last()).toContainText("Tell me more");
+});
+
+test("a workspace whose map does not load is still read; Retry opens it, its conversation there once; left before its map is there, nothing of it is on the next page; read from its top, it stays there", async ({ page }) => {
+  const { stubs, map } = await savedWithChart(page);
+  const chart = page.locator('[data-surface="turn-1"] svg.marks');
+  const divider = page.getByRole("separator").filter({ hasText: "Saved" });
+  const composer = page.getByRole("textbox", { name: "Ask about this map" });
+  const save = page.locator(".workspace-save > button");
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+
+  map.does("fails");
+  await page.reload();
+  const failed = page.locator(".map-app-status").filter({ hasText: "The map did not load" });
+  await expect(failed).toBeVisible();
+  await expect(chart).toBeAttached();
+  await expect(divider).toHaveCount(1);
+  await expect(composer).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save as app" })).toBeDisabled();
+  await chart.evaluate((element) => { (window as unknown as { chart: Element }).chart = element; });
+  map.does("goes");
+  await failed.getByRole("button", { name: "Retry" }).click();
+  await expect(save).toBeEnabled();
+  await expect(composer).toBeEnabled();
+  await expect(page.locator('.workspace-panel[data-panel="types"]')).toContainText("ROBBERY: 51,234");
+  await expect(divider).toHaveCount(1);
+  await expect(page.locator(".chat-user")).toHaveCount(7);
+  await expect(page.locator('[data-surface="turn-0"]')).toHaveCount(1);
+  expect(await chart.evaluate((element) => element === (window as unknown as { chart: Element }).chart)).toBe(true);
+  await expect(divider, "read from its end").toBeInViewport();
+  await expect(page.locator(".workspace-save > [role]")).toHaveText("");
+
+  map.does("waits");
+  await page.reload();
+  await expect(chart).toBeAttached();
+  const models = stubs.modelRequests.length;
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspaces" }).click();
+  await expect(page.locator(".apps-list li")).toHaveCount(1);
+  await expect(page.getByTestId("chat-log")).toHaveCount(0);
+  map.letGo();
+
+  // Read from its very top, it stays there too, what the map holds put in above it.
+  await page.locator(".apps-list li").getByRole("link").first().click();
+  await expect(chart).toBeAttached();
+  const log = page.getByTestId("chat-log"), first = page.locator(".chat-user").first();
+  await log.evaluate((element) => { element.scrollTop = 0; });
+  const top = (await first.boundingBox())!.y;
+  map.letGo();
+  await expect(save).toBeEnabled();
+  await expect(log.locator(":scope > li").first()).toContainText("This map has");
+  expect(Math.abs((await first.boundingBox())!.y - top)).toBeLessThan(2);
+
+  map.does("goes");
+  await page.goto(`/workspace?webmap=${ITEM_ID}`);
+  await expect(composer).toBeEnabled();
+  await expect(page.locator(".chat-user")).toHaveCount(0);
+  await expect(divider).toHaveCount(0);
+  expect(stubs.modelRequests).toHaveLength(models);
+  expect(problems).toEqual([]);
+});
+
 test("a workspace opened again is as its user's hand left it: a dock folded, the tab shown, the launcher's panel open, and a feature marked under its name, nothing unsaved; the dock unfolds at the width it had", async ({ page }) => {
   const asks = { layer: LAYER_ID, ignoreFilter: true, outFields: ["Case_Numbe"], zoom: false, select: "none" };
   const placed = (key: string, index: number, at: object) => [

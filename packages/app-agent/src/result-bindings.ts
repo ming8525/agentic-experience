@@ -17,10 +17,10 @@ import { absolutePaths, componentsOf, dataWrites, eventsOf, itemArrays, template
 import type { LayerInfo } from "@agentic-workspace/map/port.js";
 import {
   LAYER_COLUMNS, LEGEND_COLUMNS, isLegendPath, layersPath, NO_ROWS, parseLayersPath, parseResultPath, resultDataModel,
-  resultPath, resultsDataModel,
+  resultPath, resultsDataModel, type ResultData,
 } from "@agentic-workspace/map/data-model.js";
 import { parseHandle } from "@agentic-workspace/map/handles.js";
-import { noSuchColumn, type MapResult, type ResultStore } from "@agentic-workspace/map/results.js";
+import { noSuchColumn, type ResultStore } from "@agentic-workspace/map/results.js";
 
 /** The ids of the results a surface binds or iterates. */
 export function boundResults(messages: readonly AgentToRendererMessage[]): string[] {
@@ -55,7 +55,7 @@ export function bindsLayerRows(messages: readonly AgentToRendererMessage[]): boo
 }
 
 /** The surface with its results as its data model, and the map's layers (`MapSession.layersData`) when it binds them. */
-export function withResults(surface: readonly AgentToRendererMessage[], results: readonly MapResult[], layers?: Record<string, unknown>): AgentToRendererMessage[] {
+export function withResults(surface: readonly AgentToRendererMessage[], results: readonly ResultData[], layers?: Record<string, unknown>): AgentToRendererMessage[] {
   const dataModel = { ...resultsDataModel(results), ...(layers && bindsLayerRows(surface) ? { layers } : {}) };
   return surface.map((message) => ("createSurface" in message
     ? { ...message, createSurface: { ...message.createSurface, dataModel } }

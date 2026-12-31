@@ -7,17 +7,19 @@
  * it showed is not. Taken back, an answer is drawn from the same components and data, so it is
  * what it was; its buttons act on the results it names, held again under their ids.
  *
+ * It is taken back from the record alone (`takeBack`), before there is a map or a session, so it is read while they load;
+ * the conversation then goes on in the same transcript, with the same surfaces, once they are there.
+ *
  * What answered an entry is told by `drawnBy`, for one taken back as for one just answered.
  */
 
-import { momentText, type AnswerQuote, type ChatEntry, type Transcript } from "@agentic-workspace/chat/transcript.js";
+import { createTranscript, momentText, type AnswerQuote, type ChatEntry, type Transcript } from "@agentic-workspace/chat/transcript.js";
 import type { AgentToRendererMessage } from "@agentic-workspace/a2ui/express.js";
 import { componentsOf } from "@agentic-workspace/a2ui/tree.js";
 import { bindsLayerRows, boundResults, withResults } from "@agentic-workspace/app-agent/result-bindings.js";
 import { resultsNamed, type SavedAnswer, type SavedConversation, type SavedEntry, type SavedPlaced, type SavedQuote, type SavedSurfaceEntry } from "@agentic-workspace/definition/workspace-conversation.js";
 import { readingOptions } from "@agentic-workspace/map/conditions.js";
 import type { ReadingQuestion } from "@agentic-workspace/map/results.js";
-import type { SavedPlace } from "@agentic-workspace/map/saved-state.js";
 import type { MapSession } from "@agentic-workspace/map/session.js";
 import { readingChosen } from "../ui/reading-card.js";
 import { showsOf, type ConversationSurface, type SurfaceRenderer } from "./surface-panels.js";
@@ -38,11 +40,114 @@ export interface Drawn {
   readonly placed?: Pick<SavedPlaced, "key" | "title">;
 }
 
-export interface ConversationKeeping<S> {
+/** A conversation as it starts: a saved one taken back, read until its workspace is set out, or an empty one. */
+export interface TakenBack<S> {
+  readonly transcript: Transcript<S>;
+  /** The Host's questions in it, by the surface each is drawn on. */
+  readonly cards: Map<string, QuestionCard<S>>;
+  /** What each answer's quote stands for: the handles it targets. */
+  readonly references: WeakMap<AnswerQuote, readonly string[]>;
+  /** The surfaces of answers taken back, as they were kept. */
+  readonly surfaces: ReadonlyMap<string, SavedSurfaceEntry>;
+  /** Entries each opening makes anew. */
+  readonly once: WeakSet<ChatEntry<S>>;
+  drawnBy(surfaceId: string): Drawn | undefined;
+  /** Why not all of it could be taken back: the opening fails with it. */
+  readonly failure?: unknown;
+  /** Lets go of the surfaces it drew. */
+  dispose(): void;
+}
+
+export interface TakeBackOptions<S> {
+  /** The catalog its answers are drawn from, by id. */
+  readonly catalogId: string;
+  createSurface(): S;
+  questionCard(surfaceId: string, questions: readonly ReadingQuestion[]): readonly AgentToRendererMessage[];
+}
+
+const messagesOf = (surfaceId: string, { components }: SavedAnswer, catalogId: string) => [{ version: "1.0", createSurface: { surfaceId, catalogId, components } }] as unknown as AgentToRendererMessage[];
+
+/** Takes back the conversation of the record `from`, which its store has checked, above a divider that says when it was saved. */
+export function takeBack<S extends SurfaceRenderer & { dispose?(): void }>(from: { readonly conversation: SavedConversation; readonly savedAt: string } | undefined, { catalogId, createSurface, questionCard }: TakeBackOptions<S>): TakenBack<S> {
+  const transcript = createTranscript<S>();
+  const cards = new Map<string, QuestionCard<S>>();
+  const references = new WeakMap<AnswerQuote, readonly string[]>();
+  const surfaces = new Map<string, SavedSurfaceEntry>();
+  const once = new WeakSet<ChatEntry<S>>();
+  const views: S[] = [];
+  let failure: unknown;
+
+  /** A kept surface drawn again: an answer from what it was drawn from, a question with what was chosen of it; nothing for one placed, which the chat draws none of. */
+  function viewOf(kept: SavedSurfaceEntry, open: boolean, { results, questions }: SavedConversation["results"]): S {
+    const { id } = kept;
+    const view = createSurface();
+    views.push(view);
+    surfaces.set(id, kept);
+    if ("answer" in kept) {
+      const messages = messagesOf(id, kept.answer, catalogId);
+      view.ingest(withResults(messages, boundResults(messages).flatMap((result) => results.find((each) => each.id === result) ?? []), kept.answer.layers));
+    } else if ("question" in kept) {
+      const { asked: at, chosen, replyTo } = kept.question;
+      // The record's own, which the session takes back too: a question is known by being the same one.
+      const asked = at.map((index) => questions[index]!.question);
+      view.ingest(questionCard(id, asked));
+      const card: QuestionCard<S> = { asked, view, ...(replyTo ? { replyTo: quoteOf(replyTo) } : {}), chosen: [], open };
+      chosen.forEach((option, index) => {
+        const label = option === null ? undefined : readingOptions(asked[index]!)[option]?.label;
+        if (label === undefined) return;
+        card.chosen[index] = option!;
+        view.ingest(readingChosen(id, index, label));
+      });
+      cards.set(id, card);
+    }
+    return view;
+  }
+
+  function quoteOf({ question, answer, targets }: SavedQuote): AnswerQuote {
+    const quote = { question, answer };
+    references.set(quote, targets);
+    return quote;
+  }
+
+  function entryOf(kept: SavedEntry, later: readonly SavedEntry[], results: SavedConversation["results"]): ChatEntry<S> {
+    if (kept.kind !== "assistant") return kept;
+    const { quote, surface, ...rest } = kept;
+    return {
+      ...rest, ...(quote ? { quote: quoteOf(quote) } : {}),
+      // A question stands until the user's next message.
+      ...(surface ? { surface: { id: surface.id, view: viewOf(surface, !later.some(({ kind }) => kind === "user"), results), ...(surface.dialogueText !== undefined ? { dialogueText: surface.dialogueText } : {}) } } : {}),
+    };
+  }
+
+  if (from && from.conversation.entries.length > 0) {
+    const { entries, results } = from.conversation;
+    transcript.setOpening();
+    try {
+      entries.forEach((entry, index) => transcript.append(entryOf(entry, entries.slice(index + 1), results)));
+    } catch (error) {
+      failure = error;
+    }
+    const divider: ChatEntry<S> = { kind: "divider", text: `Saved ${momentText(from.savedAt)}. Earlier answers keep their original data; panels show current data.` };
+    once.add(divider);
+    transcript.append(divider);
+  }
+
+  return {
+    transcript, cards, references, surfaces, once,
+    ...(failure !== undefined ? { failure } : {}),
+    drawnBy(surfaceId) {
+      const before = surfaces.get(surfaceId);
+      if (!before || "question" in before) return undefined;
+      return "placed" in before ? { title: before.placed.title, shows: before.placed.shows, placed: { key: before.placed.key, title: before.placed.title } }
+        : { title: before.answer.title, shows: boundResults(messagesOf(surfaceId, before.answer, catalogId)) };
+    },
+    dispose: () => views.forEach((view) => view.dispose?.()),
+  };
+}
+
+export interface ConversationKeeping {
   /** The conversation now; `panels`: the results its panels show, or closed ones did. */
   capture(panels: readonly string[]): SavedConversation;
-  /** Takes a saved one back, saved at `savedAt`, with the places it names, above a divider that says so. */
-  recall(saved: SavedConversation, places: readonly SavedPlace[], savedAt: string): void;
   /** Says something each opening finds anew: in the chat, never kept. */
   sayOnce(text: string): void;
   /** How much of it there is to keep, compared to tell whether any of it is new. */
@@ -54,21 +159,11 @@ export interface ConversationKeeping<S> {
 
 export function createConversationKeeping<S extends SurfaceRenderer>(options: {
   readonly session: MapSession;
-  readonly transcript: Pick<Transcript<S>, "append" | "getState">;
   readonly answers: ReadonlyMap<string, ConversationSurface>;
-  readonly cards: Map<string, QuestionCard<S>>;
-  /** What each answer's quote stands for: the handles it targets. */
-  readonly references: WeakMap<AnswerQuote, readonly string[]>;
-  /** The catalog its answers are drawn from, by id. */
-  readonly catalogId: string;
-  createSurface(): S;
-  questionCard(surfaceId: string, questions: readonly ReadingQuestion[]): readonly AgentToRendererMessage[];
-}): ConversationKeeping<S> {
-  const { session, transcript, answers, cards, references, catalogId } = options;
-  /** Entries each opening makes anew. */
-  const once = new WeakSet<ChatEntry<S>>(transcript.getState().entries);
-  /** The surfaces of answers taken back, as they were kept. */
-  const recalled = new Map<string, SavedSurfaceEntry>();
+  /** What the conversation started as, which it goes on in. */
+  readonly taken: TakenBack<S>;
+}): ConversationKeeping {
+  const { session, answers, taken: { transcript, cards, references, surfaces: recalled, once, drawnBy: drawnBefore } } = options;
 
   const quoted = (quote: AnswerQuote): SavedQuote => ({ question: quote.question, answer: quote.answer, targets: references.get(quote) ?? [] });
   const entries = () => transcript.getState().entries.filter((entry) => !once.has(entry));
@@ -95,52 +190,7 @@ export function createConversationKeeping<S extends SurfaceRenderer>(options: {
   function drawnBy(surfaceId: string): Drawn | undefined {
     const answer = answers.get(surfaceId);
     if (answer) return { title: answer.title, shows: showsOf(answer), ...(answer.placed ? { placed: { key: answer.key, title: answer.title } } : {}) };
-    const before = recalled.get(surfaceId);
-    if (!before || "question" in before) return undefined;
-    return "placed" in before ? { title: before.placed.title, shows: before.placed.shows, placed: { key: before.placed.key, title: before.placed.title } } : { title: before.answer.title, shows: boundResults(messagesOf(surfaceId, before.answer)) };
-  }
-
-  const messagesOf = (surfaceId: string, { components }: SavedAnswer) => [{ version: "1.0", createSurface: { surfaceId, catalogId, components } }] as unknown as AgentToRendererMessage[];
-
-  /** A kept surface drawn again: an answer from what it was drawn from, a question with what was chosen of it; nothing for one placed, which the chat draws none of. */
-  function viewOf(kept: SavedSurfaceEntry, open: boolean): S {
-    const { id } = kept;
-    const view = options.createSurface();
-    recalled.set(id, kept);
-    if ("answer" in kept) {
-      const messages = messagesOf(id, kept.answer);
-      view.ingest(withResults(messages, boundResults(messages).flatMap((result) => session.results.get(result) ?? []), kept.answer.layers));
-    } else if ("question" in kept) {
-      const { asked: at, chosen, replyTo } = kept.question;
-      const questions = session.saved.questions();
-      const asked = at.map((index) => questions[index]!);
-      view.ingest(options.questionCard(id, asked));
-      const card: QuestionCard<S> = { asked, view, ...(replyTo ? { replyTo: quoteOf(replyTo) } : {}), chosen: [], open };
-      chosen.forEach((option, index) => {
-        const label = option === null ? undefined : readingOptions(asked[index]!)[option]?.label;
-        if (label === undefined) return;
-        card.chosen[index] = option!;
-        view.ingest(readingChosen(id, index, label));
-      });
-      cards.set(id, card);
-    }
-    return view;
-  }
-
-  function quoteOf({ question, answer, targets }: SavedQuote): AnswerQuote {
-    const quote = { question, answer };
-    references.set(quote, targets);
-    return quote;
-  }
-
-  function entryOf(kept: SavedEntry, later: readonly SavedEntry[]): ChatEntry<S> {
-    if (kept.kind !== "assistant") return kept;
-    const { quote, surface, ...rest } = kept;
-    return {
-      ...rest, ...(quote ? { quote: quoteOf(quote) } : {}),
-      // A question stands until the user's next message.
-      ...(surface ? { surface: { id: surface.id, view: viewOf(surface, !later.some(({ kind }) => kind === "user")), ...(surface.dialogueText !== undefined ? { dialogueText: surface.dialogueText } : {}) } } : {}),
-    };
+    return drawnBefore(surfaceId);
   }
 
   function appendOnce(entry: ChatEntry<S>): void {
@@ -169,11 +219,6 @@ export function createConversationKeeping<S extends SurfaceRenderer>(options: {
         drawn: surfaces.flatMap((surface) => ("answer" in surface ? Object.values(resultsNamed(surface.answer.components)).flat() : [])), panels: [...placed, ...panels],
         named: [...placed, ...panels, ...quotes.flatMap(({ targets }) => targets), ...surfaces.flatMap((surface) => ("question" in surface ? surface.question.replyTo?.targets ?? [] : []))],
       }) };
-    },
-    recall({ entries: kept, results }, places, savedAt) {
-      session.saved.recall(places, results, savedAt);
-      kept.forEach((entry, index) => transcript.append(entryOf(entry, kept.slice(index + 1))));
-      if (kept.length > 0) appendOnce({ kind: "divider", text: `Saved ${momentText(savedAt)}. Earlier answers keep their original data; panels show current data.` });
     },
     sayOnce: (text) => appendOnce({ kind: "note", text }),
     extent: () => JSON.stringify([entries().length, [...cards.values()].reduce((sum, { chosen }) => sum + chosen.filter((each) => each !== undefined).length, 0)]),
