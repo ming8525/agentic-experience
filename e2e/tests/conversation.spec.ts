@@ -1272,18 +1272,24 @@ test("a layer list the model composes, each layer's legend under it as the map d
   expect(told).toContain("Hidden, so nothing of them is drawn");
 
   const viewOf = (input: unknown) => /Map view: extent \[[^\]]+\]/.exec(JSON.stringify(input))?.[0];
-  // As it opened, in the room the layer list leaves it.
-  const opened = viewOf(stubs.modelRequests.at(-1)!.body.input);
-  expect(opened).toBeTruthy();
+  // What the web map opens on, and what of it is seen: the layer list has narrowed the map, which kept its scale.
+  const widths = () => page.evaluate(() => {
+    const { view } = document.querySelector("arcgis-home") as unknown as { view: { extent: { width: number }; map: { initialViewProperties: { viewpoint: { targetGeometry: { width: number } } } } } };
+    return [view.map.initialViewProperties.viewpoint.targetGeometry.width, view.extent.width] as const;
+  });
+  const [whole, seen] = await widths();
+  expect(seen, "cropped").toBeLessThan(whole * .95);
+  const cropped = viewOf(stubs.modelRequests.at(-1)!.body.input);
+  expect(cropped).toBeTruthy();
   await page.locator(".esri-ui").getByRole("button", { name: "Zoom in" }).click();
   await expect.poll(async () => page.evaluate(() => document.querySelector(".esri-view")?.getAttribute("aria-busy") ?? "")).not.toBe("true");
   await page.locator("arcgis-home").getByRole("button").click();
-  await page.waitForTimeout(1000);
+  await expect.poll(async () => Math.round((await widths())[1] / whole * 100), "Home shows all of it, in the room there is").toBe(100);
   const before = stubs.modelRequests.length;
   await ask(page, "Where is the map?");
   await expect(page.getByText("Back home.")).toBeVisible();
   expect(before, "Home asks no model").toBe(requests + 1);
-  expect(viewOf(stubs.modelRequests.at(-1)!.body.input)).toBe(opened);
+  expect(viewOf(stubs.modelRequests.at(-1)!.body.input)).not.toBe(cropped);
 });
 
 test("a named place is found with one unstored geocode, and features near it are queried by a point and a distance", async ({ page }) => {

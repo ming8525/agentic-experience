@@ -178,7 +178,7 @@ async function loadWebMap(container: HTMLDivElement, binding: WebMapBinding, opt
 /** Loads a web map into a container and returns the port over its feature layers. */
 export async function openWebMap(container: HTMLDivElement, binding: WebMapBinding, options: OpenMapOptions): Promise<OpenedMap> {
   const { map, view, layers, destroy, title, snippet } = await loadWebMap(container, binding, options);
-  addMapTools(view);
+  addMapTools(view, map);
   /** Where the web map opens, for a conversation that starts over. */
   const start = ((options.view && map.initialViewProperties?.viewpoint) || view.viewpoint).clone();
   const byId = new Map(layers.map((layer) => [layer.id, layer]));

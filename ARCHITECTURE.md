@@ -166,7 +166,7 @@ layer and each row's `objectId` once accepted (`withPictures`, `addresses.ts`), 
 kept while the map is open (`mapPictures`). A url bound to a column whose held values hold no address is refused, and the
 words checks read no number in an address.
 
-The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`), and a feature clicked, which is selected as a row's zoom
+The user's own hand on the map: a pan, the zoom and Home buttons (`map-tools.ts`; Home fits the extent the web map opens on to the room the map has now), and a feature clicked, which is selected as a row's zoom
 would select it. The map draws nothing else, so its corners are the workspace's launchers'. Each turn is told which layers are hidden, whoever hid
 them (`setLayerVisibility`, a tool and a click action, or a layer list's box).
 
